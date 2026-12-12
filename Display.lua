@@ -871,10 +871,11 @@ function Display:UpdateVisibility()
 
     local show = db.enabled and (NCB.Resources.active ~= nil or Cycling())
 
-    if show and B.hideOnPetBattle and C_PetBattles and C_PetBattles.IsInBattle() then
-        show = false
-    end
-    if show and B.hideInVehicle and UnitHasVehicleUI and UnitHasVehicleUI("player") then
+    -- Flying, a vehicle, a pet battle - each its own switch, read by nugsHide.lua.
+    -- Only this addon's own anchor is hidden; Blizzard's resource frames are
+    -- protected and are never touched from here. The demo wins, like placing does
+    -- above: it only runs because you asked to see the pips.
+    if show and not Cycling() and NCB.HideReason(db.hideWhen) then
         show = false
     end
 

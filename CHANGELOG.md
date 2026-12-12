@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.15.0
+
+- **Hides while you fly.** Next to the old vehicle and pet battle switches on the
+  General tab, under "When to show it", there is now **Hide while flying**, on to
+  start with. Skyriding, steady flight and flight paths all count, and the pips come
+  back the moment you land.
+- **All three now cover the resource bars too.** Before, only the pip row went away
+  in a vehicle or a pet battle and the energy or mana bars stayed up. Now all of it
+  goes, and comes back together.
+- **Your old choices carry over.** If you had switched off hiding in a vehicle or in
+  pet battles, it stays off.
+- Unlocking to move things, or the demo cycle, still shows everything while flying.
+  Blizzard's own resource frames are not affected by any of this.
+
 ## 0.14.2
 
 - **Updated for patch 12.1.7.** No behaviour changes — this marks the addon as current

@@ -174,11 +174,23 @@ NCB.VISIBILITY = {
 -- exactly one class resource on screen at a time, so five separate style sets would
 -- be five places to change the same setting. What genuinely differs per resource -
 -- its colour, and whether it is drawn at all - lives in db.resources instead.
+-- Copied rather than shared, so nothing that writes to the defaults can reach the
+-- table nugsHide.lua hands every caller. Guarded so this file still loads on its own.
+local function HideDefaults()
+    local out = {}
+    for k, v in pairs(NCB.HIDE_DEFAULTS or {}) do out[k] = v end
+    return out
+end
+
 NCB.defaults = {
     enabled       = true,
     locked        = true,
     minimapHidden = false,
     minimapAngle  = 200,
+    -- Hide the pips and both resource bars while flying, in a vehicle or in a pet
+    -- battle. nugsHide.lua reads the states. Replaces behaviour.hideInVehicle and
+    -- behaviour.hideOnPetBattle, which NormaliseSettings carries across.
+    hideWhen      = HideDefaults(),
 
 
     -- The primary resource bar - whatever this character spends.
@@ -285,8 +297,6 @@ NCB.defaults = {
         -- of controls that visibly do nothing.
         previewInOptions = true,
         visibility     = "always",
-        hideInVehicle  = true,
-        hideOnPetBattle= true,
         fadeAlpha      = 0.35,  -- alpha when the visibility rule says "not now"
         fadeTime       = 0.25,
     },
@@ -370,6 +380,18 @@ local function NormaliseSettings()
         NCB.db.fullColoursRepaired = true
     end
 
+    -- 0.15.0 moved "hide in a vehicle" and "hide during pet battles" out of the
+    -- behaviour block into hideWhen, next to the new "hide while flying". While the
+    -- old keys are still there, hideWhen's two matching entries can only be the
+    -- defaults just filled in, so the old answers win - someone who switched one off
+    -- keeps it off. Also runs on a profile copied in from an older version.
+    local B = NCB.db.behaviour
+    if type(B) == "table" and (B.hideInVehicle ~= nil or B.hideOnPetBattle ~= nil) then
+        NCB.db.hideWhen = type(NCB.db.hideWhen) == "table" and NCB.db.hideWhen or HideDefaults()
+        if B.hideInVehicle   ~= nil then NCB.db.hideWhen.vehicle   = B.hideInVehicle   and true or false end
+        if B.hideOnPetBattle ~= nil then NCB.db.hideWhen.petBattle = B.hideOnPetBattle and true or false end
+        B.hideInVehicle, B.hideOnPetBattle = nil, nil
+    end
 end
 
 local function InitDB()
@@ -458,6 +480,8 @@ function NCB.LoadProfile(name)
         if not PROFILE_SKIP[k] then NCB.db[k] = ProfileDeepCopy(v) end
     end
     NCB.Profile.account.activeProfile = name
+    -- A profile saved by an older version can carry settings that have since moved.
+    NormaliseSettings()
     if NCB.Display and NCB.Display.Rebuild then NCB.Display:Rebuild() end
     if NCB.RefreshOptions then NCB.RefreshOptions() end
     return true
@@ -610,6 +634,12 @@ events:SetScript("OnEvent", function(_, event, arg1)
         if NCB.Power then NCB.Power:Init() end
         NCB.Resources:Refresh()
         NCB.Display:Rebuild()
+        -- Reads the db through a function every time: a profile load replaces the
+        -- settings' contents, and a captured table would go on answering for the old.
+        NCB.WatchHide(function() return NCB.db and NCB.db.hideWhen end, function()
+            NCB.Display:UpdateVisibility()
+            if NCB.Power then NCB.Power:UpdateAll() end
+        end)
     end
 end)
 

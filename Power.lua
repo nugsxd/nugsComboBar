@@ -163,6 +163,14 @@ function Bar:Update()
         return
     end
 
+    -- Flying, a vehicle, a pet battle: the same switches as the pip row. Placing
+    -- wins, or there would be nothing to drag. Returning before the value is read
+    -- is fine - coming back runs this again and reads it fresh.
+    if not self.placing and NCB.HideReason(NCB.db.hideWhen) then
+        f:Hide()
+        return
+    end
+
     local powerType = self:Resolve()
     if not powerType then
         f:Hide()
@@ -215,6 +223,8 @@ function Bar:SetLocked(locked)
     f.label:SetShown(not locked)
     f:EnableMouse(not locked)
     if not locked and self:cfg() and self:cfg().enabled then f:Show() end
+    -- Locking hands visibility back to the rules, including "hide while flying".
+    if locked then self:Update() end
 end
 
 function Bar:Init()
@@ -326,6 +336,11 @@ function NCB.Power:Rebuild()
         b:Restyle()
         b:Update()
     end
+end
+
+-- Re-decide both bars without restyling them: the hide-while-flying watcher's call.
+function NCB.Power:UpdateAll()
+    for _, b in ipairs(bars) do b:Update() end
 end
 
 function NCB.Power:SetLocked(locked)

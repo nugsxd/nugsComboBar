@@ -1433,12 +1433,17 @@ local function BuildGeneral(p)
            "over as a secret value. When it does, the rule quietly stops applying\n" ..
            "rather than guessing wrong.",
         function() return behaviour().visibility == "spent" end)
-    G:Add(Check(content, "Hide while in a vehicle",
-        function() return behaviour().hideInVehicle end,
-        function(v) behaviour().hideInVehicle = v end), ROW_H)
-    G:Add(Check(content, "Hide during pet battles",
-        function() return behaviour().hideOnPetBattle end,
-        function(v) behaviour().hideOnPetBattle = v end), ROW_H)
+    -- The pip row and both resource bars. Check's Apply rebuilds the row; the bars
+    -- are re-decided by RecheckHide, which runs the watcher's callback.
+    for _, opt in ipairs(NCB.HIDE_OPTIONS) do
+        G:Add(Check(content, opt.label,
+            function() return (NCB.db.hideWhen or {})[opt.key] end,
+            function(v)
+                NCB.db.hideWhen = NCB.db.hideWhen or {}
+                NCB.db.hideWhen[opt.key] = v and true or false
+                if NCB.RecheckHide then NCB.RecheckHide() end
+            end, opt.tip), ROW_H)
+    end
 
     G:Header("Start over")
     G:Add(Button(content, "Reset everything to defaults", 220, 22, function()
