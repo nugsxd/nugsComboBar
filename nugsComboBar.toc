@@ -27,6 +27,7 @@ nugsHide.lua
 Core.lua
 Resources.lua
 Display.lua
+Effects.lua
 Power.lua
 Options.lua
 Minimap.lua

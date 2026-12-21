@@ -1,5 +1,68 @@
 # Changelog
 
+## Unreleased
+
+- **Class pip shapes.** A new **Class** choice on the Appearance tab draws each
+  resource as a shape of its own: a slashed coin for Rogue combo points, a claw for
+  Feral, a shield for Holy Power, a comma for Chi, a crystal for Soul Shards, a star
+  for Arcane Charges, a rune stone for Runes, a dragon scale for Essence, an icicle,
+  a lightning bolt for Maelstrom Weapon, a spearhead for Tip of the Spear, a wisp for
+  Soul Fragments and a crescent for Devourer's Souls. Borders, the empty style, the
+  bar texture and the glow at maximum all follow the shape. A resource drawn as one
+  long bar, and Insanity, keep the rounded shape.
+- **Pip themes.** A new **Theme** setting under Shape on the Appearance tab, and it
+  works with every shape:
+  - **Flat**: the pips as they have always looked.
+  - **Orb**: each lit pip is shaded along its own outline and softly haloed in its
+    resource's colour, without washing the colour out. A new point gathers in
+    from larger and a light sweeps across it.
+  - **Socketed**: every pip sits in a carved socket, and close-set pips run together
+    into one strip. A sigil turns slowly behind the last pip while the resource is
+    capped, in the "at maximum" glow colour.
+- **Finisher Flash: every spec gets its own effect at maximum.** Poison drips for
+  Assassination, a coin flip for Outlaw, a shadow splash for Subtlety, claw rakes for
+  Feral, light rays, a shield shockwave and a sword of light for the three Paladin
+  specs, wind for Windwalker, corruption, fel flames and chaos embers for the
+  Warlocks, a rune circle for Arcane, ice shards for both Frosts, a blood splatter
+  and heartbeat for Blood, plague bubbles for Unholy, fire breath, blooming petals
+  and falling sands for the Evokers, lightning between the pips for Enhancement,
+  wildfire for Survival, rising souls for Vengeance, a void vortex for Devourer and
+  void tentacles for Shadow. Each one bursts as the row fills, then plays quietly
+  while it stays full. Buff-stack resources only get the quiet half, because the
+  game does not say when they fill. It works on every theme and is off until you
+  pick a look in the new **Finisher Flash** section of the Appearance tab.
+- **Finisher Flash: Powerful.** One big, layered finisher on the final pip instead
+  of the quiet whole-row effect, for every spec with a class resource:
+  - Rogue: Envenom (a venom splash and dripping toxin), Between the Eyes
+    (crosshairs lock on, then a muzzle flash and gun smoke), Shadow Strike (shadow
+    clones, a violet X and an ink burst).
+  - Druid in Cat Form: Rip and Tear, three claw rakes and a spray of sparks.
+  - Paladin: Light of Dawn (a column of light and wheeling rays), Shield of the
+    Righteous (a sigil slams down, two shockwaves), Final Verdict (a blade of light
+    drives into the pip).
+  - Windwalker: Touch of Death, a jade whirlwind and a palm strike.
+  - Warlock: Malefic Rapture (corruption tendrils), Demonbolt (a fel sigil and green
+    flames), Chaos Bolt (an incoming bolt, an explosion and embers).
+  - Mage: Arcane Barrage (a rune circle and converging missiles), Glacial Spike (a
+    spike falls and shatters; hovering ice shards while full).
+  - Death Knight: Blood Boil (two heartbeats, then a blood splash), Frost Strike (a
+    rime ring and ice splinters), Epidemic (a plague cloud of bursting bubbles).
+  - Evoker: Fire Breath (a cone of dragonfire), Dream Bloom (petals spiral open),
+    Sands of Time (a turning sigil and falling sand).
+  - Enhancement: Stormstrike, lightning striking the pip.
+  - Survival: Wildfire Bomb, a lobbed bomb and a fire burst; smoulders while full.
+  - Demon Hunter: Spirit Bomb (souls orbit, then rush in and detonate), Collapsing
+    Star (a void vortex collapses and blows out).
+  - Shadow Priest: Void Eruption, void tentacles around a black core.
+
+  Enhancement, Frost Mage, Survival, Vengeance and Devourer count buff stacks, which
+  the game does not report filling, so they show only the while-full loop.
+- **A pip no longer slides sideways when it pops.** It grows where it stands.
+- **The Colours tab is now Class resources.** Every resource the addon can draw is
+  listed with the specs that have it and its own **Draw this resource** switch. A
+  closing section names the specs that have no class resource, so an empty row on a
+  Warrior or a Mistweaver reads as by design.
+
 ## 0.15.0
 
 - **Hides while you fly.** Next to the old vehicle and pet battle switches on the

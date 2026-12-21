@@ -24,18 +24,25 @@ Retail only (Interface 120007). Slash command: **`/ncb`**.
 | Survival Hunter | Tip of the Spear |
 | Vengeance Demon Hunter | Soul Fragments |
 | Devourer Demon Hunter | Souls — Dark Heart stacks, switching to Silence the Whispers during Void Metamorphosis |
+| Shadow Priest | Insanity, one pip per Shadow Word: Madness |
 | Brewmaster Monk | Stagger, as its own bar under the pips |
+
+Every other spec has no class resource to draw. Their main bars can be shown on
+the Resource bars tab.
 
 ## Options
 
-`/ncb` opens the settings window. Four tabs:
+`/ncb` opens the settings window. Five tabs:
 
 - **General** — master switch, position, scale, when to show the pips, minimap button.
-- **Appearance** — pip shape, size, spacing, fill order, texture, borders, empty-pip
+- **Appearance** — pip shape (including a **Class** shape themed on each resource),
+  pip theme (Flat, Orb or Socketed), Finisher Flash (a spec-themed effect at maximum, Subtle or Powerful), size, spacing, fill order, texture, borders, empty-pip
   styling, motion, what happens at maximum, and the optional number readout.
-- **Colours** — a colour per resource (account-wide, so the Chi colour you set on a
-  Paladin is waiting on your Monk), plus whether Blizzard's own version of each
-  resource is hidden.
+- **Class resources** — every resource the addon can draw and which specs have it,
+  each with its own on/off switch, a colour (account-wide, so the Chi colour you set
+  on a Paladin is waiting on your Monk), bar mode, and whether Blizzard's own version
+  is hidden.
+- **Resource bars** — your main power bar, and an optional second one.
 - **Extras** — Stagger, rune sweeps, and the combo point cap, filtered to whatever
   the character you are on actually has.
 
@@ -44,7 +51,7 @@ Everything applies live. The pips on screen are the preview.
 ### At maximum
 
 Capping the resource gets two independent tells, both on the Appearance tab with
-their colours on the Colours tab:
+their colours on the Class resources tab:
 
 - **Glow every pip** — the row lights up and haloes, optionally pulsing.
 - **Also recolour the pips** — repaints the filled pips.

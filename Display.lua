@@ -29,7 +29,7 @@ local ADDON_NAME, NCB = ...
 local Display = {}
 NCB.Display = Display
 
-local anchor, pips, stagger, countText, lockLabel
+local anchor, pips, stagger, countText, lockLabel, sigil
 local testValue, testDirection
 
 -- Forward declaration: the demo cycle is defined at the bottom of the file but the
@@ -45,6 +45,17 @@ local lastPlain
 local MASK_PATH    = "Interface\\AddOns\\nugsComboBar\\mask-%s"
 local MASKINV_PATH = "Interface\\AddOns\\nugsComboBar\\maskinv-%s"
 local GLOW_PATH    = "Interface\\AddOns\\nugsComboBar\\glow-%s"
+-- Orb shading and halo, one of each per shape (themes.js in nugsComboBar-art). Both
+-- follow the outline: a single radial shading made every shape but the circle read
+-- as a blown-out blob, and a halo with a lit core bleached the pip it sat on.
+local SHADE_PATH   = "Interface\\AddOns\\nugsComboBar\\shade-%s"
+local HALO_PATH    = "Interface\\AddOns\\nugsComboBar\\halo-%s"
+local SHINE_PATH   = "Interface\\AddOns\\nugsComboBar\\shine"
+local SIGIL_PATH   = "Interface\\AddOns\\nugsComboBar\\sigil"
+
+-- Orb halo strength, as a fraction of the user's "at maximum" glow strength. Lit
+-- pips glow a little all the time; a capped row still glows clearly harder.
+local HALO_ALPHA   = 0.45
 
 -- glow-*.blp draws its shape at this fraction of the texture and spends the rest on
 -- the halo. Must match SHAPE_SCALE in nugsComboBar-art\glow.js, or the lit core
@@ -117,6 +128,50 @@ local function NewPip(index)
     pip.maskFull = NewMask(pip.full)
     pip.fullTex:AddMaskTexture(pip.maskFull)
 
+    -- THEMES. Everything below that only belongs on a FILLED pip is a StatusBar fed
+    -- the same raw value as pip.bar, for the same reason pip.bar is one: a secret
+    -- value can be shown but not compared, so the widget has to decide what is lit.
+
+    -- Orb: shading over the fill. Above pip.full so a recoloured capped row is
+    -- shaded too. orb-shade.blp is shapeless; the mask makes it the pip's shape.
+    pip.shade = CreateFrame("StatusBar", nil, pip)
+    pip.shade:SetFrameLevel(pip.full:GetFrameLevel() + 1)
+    pip.shadeTex = pip.shade:CreateTexture(nil, "ARTWORK")
+    pip.shade:SetStatusBarTexture(pip.shadeTex)
+    pip.maskShade = NewMask(pip.shade)
+    pip.shadeTex:AddMaskTexture(pip.maskShade)
+    pip.shade:Hide()
+
+    -- Orb: a soft halo round each lit pip, in the resource's own colour. The same
+    -- glow-*.blp the "at maximum" glow uses, just quieter and always on.
+    pip.halo = CreateFrame("StatusBar", nil, pip)
+    pip.halo:SetFrameLevel(pip.shade:GetFrameLevel())
+    pip.haloTex = pip.halo:CreateTexture(nil, "BACKGROUND")
+    pip.haloTex:SetBlendMode("ADD")
+    pip.halo:SetStatusBarTexture(pip.haloTex)
+    pip.halo:Hide()
+
+    -- Orb: the light that sweeps across a pip as it fills. Not a StatusBar: it is
+    -- only ever started by Pop, which only runs on a plain value.
+    pip.shineLayer = CreateFrame("Frame", nil, pip)
+    pip.shineLayer:SetAllPoints(pip)
+    pip.shineLayer:SetFrameLevel(pip.shade:GetFrameLevel() + 2)
+    pip.shine = pip.shineLayer:CreateTexture(nil, "OVERLAY")
+    pip.shine:SetTexture(SHINE_PATH)
+    pip.shine:SetBlendMode("ADD")
+    pip.shine:SetRotation(-0.35)
+    pip.maskShine = NewMask(pip.shineLayer)
+    pip.shine:AddMaskTexture(pip.maskShine)
+    pip.shine:Hide()
+
+    -- Socketed: a carved socket behind the pip, drawn from the pip's own mask used
+    -- as a plain texture (it is white with the shape in its alpha). Larger than the
+    -- pip, so close-set pips run together into one carved strip.
+    pip.socketRim = pip:CreateTexture(nil, "BACKGROUND", nil, -8)
+    pip.socketWell = pip:CreateTexture(nil, "BACKGROUND", nil, -7)
+    pip.socketRim:Hide()
+    pip.socketWell:Hide()
+
     -- A threshold line, on its own frame ABOVE the fills.
     --
     -- Not a texture on `pip`: pip.bar and pip.full are child FRAMES at higher frame
@@ -146,7 +201,7 @@ local function NewPip(index)
     -- of the texture and spends the rest on the halo; sizing the frame by the
     -- reciprocal is what lines the lit core up with the pip underneath.
     pip.fullGlow = CreateFrame("StatusBar", nil, pip)
-    pip.fullGlow:SetFrameLevel(pip.full:GetFrameLevel() + 1)
+    pip.fullGlow:SetFrameLevel(pip.shade:GetFrameLevel() + 1)
     pip.fullGlowTex = pip.fullGlow:CreateTexture(nil, "OVERLAY")
     pip.fullGlowTex:SetBlendMode("ADD")
     pip.fullGlow:SetStatusBarTexture(pip.fullGlowTex)
@@ -211,12 +266,13 @@ local function StylePip(pip, res, cfg)
     local L = look()
     local w, h = PipSize()
     local inset = L.showBorder and L.borderSize or 0
-    local shape = L.shape or "rounded"
+    local R = NCB.Resources
+    local shape = NCB.ResolveShape(L.shape, res and res.key, R.class, (R.barSpan or 1) > 1)
 
     ------------------------------------------------------------------ geometry
     Guard("geometry", function()
         pip:SetSize(w, h)
-        for _, region in ipairs({ pip.empty, pip.bar, pip.full }) do
+        for _, region in ipairs({ pip.empty, pip.bar, pip.full, pip.shade }) do
             region:ClearAllPoints()
             region:SetPoint("TOPLEFT", pip, "TOPLEFT", inset, -inset)
             region:SetPoint("BOTTOMRIGHT", pip, "BOTTOMRIGHT", -inset, inset)
@@ -244,13 +300,14 @@ local function StylePip(pip, res, cfg)
         -- mask's edge texels are opaque and clamping to them keeps the band visible.
         pip.maskInnerInv:SetTexture(MASKINV_PATH:format(shape), "CLAMP", "CLAMP")
 
-        for _, m in ipairs({ pip.maskInner, pip.maskInnerInv }) do
+        for _, m in ipairs({ pip.maskInner, pip.maskInnerInv, pip.maskShine }) do
             m:ClearAllPoints()
             m:SetPoint("TOPLEFT", pip, "TOPLEFT", inset, -inset)
             m:SetPoint("BOTTOMRIGHT", pip, "BOTTOMRIGHT", -inset, inset)
         end
         pip.maskBar:SetAllPoints(pip.bar)
         pip.maskFull:SetAllPoints(pip.full)
+        pip.maskShade:SetAllPoints(pip.shade)
     end)
     pip.masksOK = masksOK
 
@@ -337,7 +394,47 @@ local function StylePip(pip, res, cfg)
         local scale = NCB.Resources:Scale()
         pip.scale = scale
         pip.bar:SetMinMaxValues((pip.index - 1) * scale, pip.index * scale)
+        pip.shade:SetMinMaxValues((pip.index - 1) * scale, pip.index * scale)
+        pip.halo:SetMinMaxValues((pip.index - 1) * scale, pip.index * scale)
         if pip.cd then pip.cd:SetShown(false) end
+    end)
+
+    --------------------------------------------------------------------- theme
+    -- Last, so a failure here costs the theme and nothing else.
+    Guard("theme", function()
+        local theme = L.theme or "flat"
+        local orb, socket = (theme == "orb"), (theme == "socket")
+
+        pip.shadeTex:SetTexture(SHADE_PATH:format(shape))
+        pip.shade:SetShown(orb)
+
+        pip.halo:ClearAllPoints()
+        pip.halo:SetPoint("CENTER", pip, "CENTER", 0, 0)
+        pip.halo:SetSize(w / GLOW_TEX_SCALE, h / GLOW_TEX_SCALE)
+        pip.haloTex:SetTexture(HALO_PATH:format(shape))
+        local c = cfg.color
+        pip.haloTex:SetVertexColor(c[1], c[2], c[3], HALO_ALPHA * L.fullGlowStrength)
+        pip.halo:SetShown(orb)
+
+        -- The band is narrower than the pip and swept across it by Display:Shine.
+        pip.shine:SetSize(math.max(6, w * 0.55), h * 1.6)
+        pip.shine:Hide()
+
+        -- Socket: a lit rim, then a dark well inside it, both just outside the pip.
+        local pad = math.max(2, math.floor(math.min(w, h) * 0.14 + 0.5))
+        local mask = MASK_PATH:format(shape)
+        for _, t in ipairs({ pip.socketRim, pip.socketWell }) do
+            t:SetTexture(mask)
+            t:ClearAllPoints()
+        end
+        pip.socketWell:SetPoint("TOPLEFT", pip, "TOPLEFT", -pad, pad)
+        pip.socketWell:SetPoint("BOTTOMRIGHT", pip, "BOTTOMRIGHT", pad, -pad)
+        pip.socketWell:SetVertexColor(0.03, 0.03, 0.04, 0.92)
+        pip.socketRim:SetPoint("TOPLEFT", pip, "TOPLEFT", -pad - 1, pad + 1)
+        pip.socketRim:SetPoint("BOTTOMRIGHT", pip, "BOTTOMRIGHT", pad + 1, -pad - 1)
+        pip.socketRim:SetVertexColor(0.42, 0.40, 0.36, 0.85)
+        pip.socketRim:SetShown(socket)
+        pip.socketWell:SetShown(socket)
     end)
 end
 
@@ -451,24 +548,40 @@ local function RowSize(count)
     return pw, count * ph + (count - 1) * L.spacing
 end
 
+-- Sets a pip's scale and puts its centre back where LayoutPips wants it.
+local function PlacePip(pip, scale)
+    pip:SetScale(scale)
+    pip:ClearAllPoints()
+    pip:SetPoint("CENTER", anchor, "TOPLEFT", (pip.homeX or 0) / scale, (pip.homeY or 0) / scale)
+end
+
 local function LayoutPips(count)
     local L = look()
     local w, h = RowSize(count)
     anchor:SetSize(w, h + (Display.staggerVisible and (L.staggerHeight or 6) + 3 or 0))
 
+    -- Each pip is placed by its CENTRE, measured from the anchor's top-left. Anchor
+    -- offsets are in the pip's own scale, so a pip placed by a corner slides along
+    -- the row when Pop scales it; placed by its centre, PlacePip can divide the scale
+    -- back out and the pip grows where it stands.
+    local pw, ph = PipSize()
     for i = 1, count do
         local pip = pips[i]
-        pip:ClearAllPoints()
         local step = i - 1
+        local x, y
         if L.direction == "right" then
-            pip:SetPoint("TOPLEFT", anchor, "TOPLEFT", step * (L.pipWidth + L.spacing), 0)
+            x, y = step * (L.pipWidth + L.spacing) + pw / 2, -ph / 2
         elseif L.direction == "left" then
-            pip:SetPoint("TOPRIGHT", anchor, "TOPRIGHT", -step * (L.pipWidth + L.spacing), 0)
+            x, y = w - step * (L.pipWidth + L.spacing) - pw / 2, -ph / 2
         elseif L.direction == "up" then
-            pip:SetPoint("BOTTOMLEFT", anchor, "BOTTOMLEFT", 0, step * (L.pipHeight + L.spacing))
+            -- From the anchor's bottom, Stagger bar included, as it always was.
+            local ah = h + (Display.staggerVisible and (L.staggerHeight or 6) + 3 or 0)
+            x, y = pw / 2, -(ah - step * (L.pipHeight + L.spacing) - ph / 2)
         else
-            pip:SetPoint("TOPLEFT", anchor, "TOPLEFT", 0, -step * (L.pipHeight + L.spacing))
+            x, y = pw / 2, -(step * (L.pipHeight + L.spacing) + ph / 2)
         end
+        pip.homeX, pip.homeY = x, y
+        PlacePip(pip, 1)
     end
 end
 
@@ -611,6 +724,17 @@ function Display:Rebuild()
 
     LayoutPips(count)
     RestorePosition()
+    Guard("sigil", Display.StyleSigil, Display, count)
+    Guard("effects", function()
+        local pw, ph = PipSize()
+        local rowW, rowH = RowSize(count)
+        NCB.Effects:Rebuild(anchor, pips, {
+            count = count, pw = pw, ph = ph, rowW = rowW, rowH = rowH,
+            spacing = L.spacing, direction = L.direction,
+            shape = NCB.ResolveShape(L.shape, res and res.key, NCB.Resources.class,
+                                     (NCB.Resources.barSpan or 1) > 1),
+        })
+    end)
 
     -- Forget the previous count, or switching spec pops every pip on the first update.
     lastPlain = nil
@@ -684,6 +808,8 @@ function Display:Update()
       Guard("update", function()
         local pip = pips[i]
         pip.bar:SetValue(value)
+        if pip.shade:IsShown() then pip.shade:SetValue(value) end
+        if pip.halo:IsShown() then pip.halo:SetValue(value) end
 
         -- Two ways to light the "at maximum" layers, and the plain one is used
         -- whenever it can be. A resource that is a normal number can simply be
@@ -739,6 +865,25 @@ function Display:Update()
     end
 
     lastPlain = plain
+
+    -- The Socketed sigil lights on the same terms as the "at maximum" glow: shown
+    -- outright for a plain value, left to a (max - EPS, max) range for a secret one.
+    Guard("effects", NCB.Effects.Update, NCB.Effects, value, plain, maxRaw)
+
+    if sigil and sigil.on then
+      Guard("sigil", function()
+        if plain then
+            sigil:SetMinMaxValues(0, 1)
+            sigil:SetValue(1)
+            sigil:SetShown(plain >= maxRaw - EPS)
+        else
+            sigil:SetMinMaxValues(maxRaw - EPS, maxRaw)
+            sigil:SetValue(value)
+            sigil:Show()
+        end
+        if sigil:IsShown() and not sigil.spin:IsPlaying() then sigil.spin:Play() end
+      end)
+    end
 
     if L.countMode ~= "none" then
         -- SetText is a display sink and accepts a secret; string.format does not, so
@@ -837,19 +982,99 @@ end
 
 -- A short scale-up on the pip that just filled. Cosmetic, and skipped entirely when
 -- the value is secret.
+--
+-- The Orb theme replaces the pop with a "gather": the pip starts larger and faint
+-- and settles in, with a light swept across it as it lands. Longer than the pop,
+-- because a pip that condenses has to be seen doing it.
 function Display:Pop(pip)
     local L = look()
-    pip.popUntil = GetTime() + 0.18
-    pip.popFrom = L.gainPop or 1.18
+    local gather = (L.theme == "orb")
+    local dur = gather and 0.30 or 0.18
+    pip.popUntil = GetTime() + dur
+    -- A gather starts further out than a pop, scaled by the same slider.
+    pip.popFrom = gather and (1 + ((L.gainPop or 1.18) - 1) * 2.4) or (L.gainPop or 1.18)
+    if gather then Display:Shine(pip) end
     pip:SetScript("OnUpdate", function(self)
         local left = (self.popUntil or 0) - GetTime()
         if left <= 0 then
-            self:SetScale(1)
+            PlacePip(self, 1)
+            self.bar:SetAlpha(1)
             self:SetScript("OnUpdate", nil)
             return
         end
-        local t = left / 0.18
-        self:SetScale(1 + (self.popFrom - 1) * t)
+        local t = left / dur
+        if gather then
+            t = t * t   -- ease out: fast at first, settling at the end
+            self.bar:SetAlpha(1 - 0.75 * t)
+        end
+        PlacePip(self, 1 + (self.popFrom - 1) * t)
+    end)
+end
+
+-- The Socketed theme's tell for a capped resource: a sigil turning slowly behind the
+-- last pip to fill. One per row, so it lives on the anchor rather than on a pip, and
+-- one frame level below the pips so it sits behind them.
+--
+-- A StatusBar for the same reason pip.fullGlow is one. It spins by animation rather
+-- than SetRotation, because the bar rewrites its texture's coordinates on every
+-- value and would undo a rotation set that way.
+function Display:StyleSigil(count)
+    local L = look()
+    local on = (L.theme == "socket") and count > 0 and (NCB.Resources.barSpan or 1) <= 1
+    if not sigil then
+        if not on then return end
+        sigil = CreateFrame("StatusBar", nil, anchor)
+        sigil.tex = sigil:CreateTexture(nil, "BACKGROUND")
+        sigil.tex:SetTexture(SIGIL_PATH)
+        sigil.tex:SetBlendMode("ADD")
+        sigil:SetStatusBarTexture(sigil.tex)
+        sigil.spin = sigil.tex:CreateAnimationGroup()
+        sigil.spin:SetLooping("REPEAT")
+        local turn = sigil.spin:CreateAnimation("Rotation")
+        turn:SetDegrees(-360)
+        turn:SetDuration(9)
+        turn:SetOrigin("CENTER", 0, 0)
+    end
+
+    sigil.on = on
+    if not on then
+        sigil.spin:Stop()
+        sigil:Hide()
+        return
+    end
+
+    local last = pips[count]
+    local w, h = PipSize()
+    local size = math.max(w, h) * 2.1
+    sigil:SetFrameLevel(math.max(0, last:GetFrameLevel() - 1))
+    sigil:ClearAllPoints()
+    sigil:SetPoint("CENTER", last, "CENTER", 0, 0)
+    sigil:SetSize(size, size)
+    local fg = L.colorFullGlow
+    sigil.tex:SetVertexColor(fg[1], fg[2], fg[3], 0.6 * L.fullGlowStrength)
+    sigil:Hide()
+end
+
+-- Sweeps the shine band across a pip, left to right, once. Its own frame and its
+-- own OnUpdate, so it never fights the pip's scale animation for the script slot.
+function Display:Shine(pip)
+    local w = pip:GetWidth()
+    local band = pip.shine:GetWidth()
+    local from, to = -band, w + band * 0.2
+    local start = GetTime() + 0.08
+    local dur = 0.34
+    pip.shine:Show()
+    pip.shineLayer:SetScript("OnUpdate", function(self)
+        local t = (GetTime() - start) / dur
+        if t >= 1 then
+            pip.shine:Hide()
+            self:SetScript("OnUpdate", nil)
+            return
+        end
+        if t < 0 then t = 0 end
+        pip.shine:ClearAllPoints()
+        pip.shine:SetPoint("CENTER", pip, "LEFT", from + (to - from) * t, 0)
+        pip.shine:SetAlpha(math.sin(t * math.pi))
     end)
 end
 

@@ -1041,8 +1041,15 @@ local function ShapeRow(parent)
         local mask = b:CreateMaskTexture()
         mask:SetPoint("CENTER")
         mask:SetSize(34, 22)
-        mask:SetTexture("Interface\\AddOns\\nugsComboBar\\mask-" .. shape.key,
-                        "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+        -- "Class" has no texture of its own: it shows whatever this character
+        -- would get, and Refresh repaints it when the spec or form changes.
+        b.SetIcon = function()
+            local R = NCB.Resources
+            local key = NCB.ResolveShape(shape.key, R.active and R.active.key, R.class, false)
+            mask:SetTexture("Interface\\AddOns\\nugsComboBar\\mask-" .. key,
+                            "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+        end
+        b.SetIcon()
 
         local swatch = b:CreateTexture(nil, "ARTWORK")
         swatch:SetPoint("CENTER")
@@ -1060,6 +1067,9 @@ local function ShapeRow(parent)
             self.bgTex:SetColorTexture(unpack(C.btnHi))
             GameTooltip:SetOwner(self, "ANCHOR_TOP")
             GameTooltip:AddLine(shape.label)
+            if shape.key == "class" then
+                GameTooltip:AddLine("A shape themed on your class resource.", 1, 1, 1, true)
+            end
             GameTooltip:Show()
         end)
         b:SetScript("OnLeave", function(self)
@@ -1074,6 +1084,7 @@ local function ShapeRow(parent)
     holder.Refresh = function()
         for _, b in ipairs(buttons) do
             local on = (look().shape == b.shapeKey)
+            b.SetIcon()
             b.bgTex:SetColorTexture(unpack(on and C.btnHi or C.btn))
             b.swatch:SetVertexColor(unpack(on and { 1, 1, 1 } or { 0.55, 0.55, 0.6 }))
         end
@@ -1088,7 +1099,7 @@ end
 local TABS = {
     { key = "general",    label = "General"    },
     { key = "appearance", label = "Appearance" },
-    { key = "colours",    label = "Colours"    },
+    { key = "colours",    label = "Class resources" },
     { key = "bars",       label = "Resource bars" },
     { key = "extras",     label = "Extras"     },
 }
@@ -1474,6 +1485,23 @@ local function BuildAppearance(p)
     L:Header("Shape")
     L:Add(ShapeRow(content), 46)
     L:Hint("The pip is your chosen texture seen through this shape.")
+    L:Add(Choice(content, "Theme", NCB.THEMES,
+        function() return look().theme end,
+        function(v) look().theme = v end), 26)
+    L:Hint("Flat is the plain pip. Orb shades and haloes each lit pip, and new\n" ..
+           "points gather in with a shine. Socketed sets every pip in a carved\n" ..
+           "socket, with a sigil turning behind the last one at maximum.")
+
+    L:Header("Finisher Flash")
+    L:Add(Choice(content, "Look", NCB.FINISHER_MODES,
+        function() return NCB.FinisherMode(look()) end,
+        function(v) look().maxFx = v end), 26)
+    L:Hint("Your spec's own effect when the row fills, on any theme. Subtle plays\n" ..
+           "across the whole row: poison drips for Assassination, a coin flip for\n" ..
+           "Outlaw, a shadow splash for Subtlety. Powerful is one big finisher on the\n" ..
+           "final pip: Envenom, Chaos Bolt, Glacial Spike and so on, one per spec.\n" ..
+           "Buff-stack resources (Maelstrom Weapon, Icicles, Tip of the Spear, Soul\n" ..
+           "Fragments, Devourer) play only the quiet loop, never the burst.")
 
     L:Header("Size and spacing")
     -- Up to 250 because a pip and a bar are the same control here, and a bar wants
@@ -1542,7 +1570,7 @@ local function BuildAppearance(p)
         function() return look().glow end)
     R:Header("At maximum")
     R:Hint("Two independent tells for a capped resource. Both colours are on the\n" ..
-           "Colours tab.")
+           "Class resources tab.")
     R:Add(Check(content, "Glow every pip",
         function() return look().fullGlow end,
         function(v) look().fullGlow = v end,
@@ -1587,8 +1615,9 @@ local function BuildColours(p)
     local R = NewColumn(content, COL_W + COL_GAP, COL_W)
     p.cols = { L, R }
 
-    L:Header("Resource colours")
-    L:Hint("The one your character uses is picked out in gold.")
+    L:Header("Class resources")
+    L:Hint("Every class resource this addon can draw, and who has it. Switch one\n" ..
+           "off and that spec draws nothing. Yours is picked out in gold.")
 
     -- Every resource in the registry gets a row, not just this character's: the
     -- saved variables are account-wide, so setting the Chi colour on a Paladin and
@@ -1597,7 +1626,7 @@ local function BuildColours(p)
     for i, res in ipairs(NCB.RESOURCES) do
         local col = (i <= half) and L or R
         if col == R and i == half + 1 then
-            R:Header("Resource colours (cont.)")
+            R:Header("Class resources (cont.)")
             R:Gap(4)
         end
         local key = res.key
@@ -1606,6 +1635,7 @@ local function BuildColours(p)
         end
         col:Add(Swatch(content, res.label,
             function() return NCB.ResourceConfig(key).color end, false, isMine), ROW_H)
+        if res.who then col:Hint(res.who) end
         col:Add(Check(content, "Draw this resource",
             function() return NCB.ResourceConfig(key).enabled end,
             function(v)
@@ -1661,6 +1691,16 @@ local function BuildColours(p)
         end
         col:Gap(6)
     end
+
+    -- Said outright, so "nothing is drawn on my Warrior" reads as by design rather
+    -- than as a missing feature. Kept in step with ResolveKey in Resources.lua.
+    R:Header("Specs with no class resource")
+    R:Hint("Havoc Demon Hunter; Balance, Guardian and Restoration Druid outside\n" ..
+           "Cat Form; Beast Mastery and Marksmanship Hunter; Fire Mage;\n" ..
+           "Brewmaster Monk (Stagger is on the Extras tab) and Mistweaver Monk;\n" ..
+           "Discipline and Holy Priest; Elemental and Restoration Shaman; and\n" ..
+           "every Warrior spec.\n" ..
+           "Their main bars are on the Resource bars tab.")
 
     R:Header("Shared colours")
     R:Add(Swatch(content, "Resource at maximum",

@@ -125,6 +125,64 @@ NCB.SHAPES = {
     { key = "circle",  label = "Circle" },
     { key = "diamond", label = "Diamond" },
     { key = "hex",     label = "Hexagon" },
+    { key = "class",   label = "Class" },
+}
+
+-- What "Class" draws, per resource key. Combo points are shared by two classes, so
+-- that entry is keyed by class instead. Anything not listed - Insanity, or a resource
+-- added later - falls back to CLASS_SHAPE_FALLBACK rather than a missing texture.
+NCB.CLASS_SHAPES = {
+    combo          = { ROGUE = "coin", DRUID = "claw", default = "coin" },
+    holyPower      = "shield",
+    chi            = "comma",
+    soulShards     = "shard",
+    soulFragments  = "shard",
+    arcaneCharges  = "star",
+    runes          = "runestone",
+    essence        = "scale",
+    icicles        = "icicle",
+    maelstrom      = "bolt",
+    spearTip       = "spear",
+    soulCleave     = "wisp",
+    devourerSouls  = "crescent",
+}
+local CLASS_SHAPE_FALLBACK = "rounded"
+
+-- The mask a pip actually uses. Only "class" needs resolving; every other setting
+-- is already a texture name.
+--
+-- A resource drawn as one long bar gets the fallback: a coin or a bolt stretched to
+-- the width of a resource bar is a smear, not a shape.
+function NCB.ResolveShape(shape, resKey, class, spanned)
+    shape = shape or CLASS_SHAPE_FALLBACK
+    if shape ~= "class" then return shape end
+    if spanned then return CLASS_SHAPE_FALLBACK end
+    local entry = resKey and NCB.CLASS_SHAPES[resKey]
+    if type(entry) == "table" then entry = entry[class] or entry.default end
+    return entry or CLASS_SHAPE_FALLBACK
+end
+
+-- Pip themes. Independent of the shape: a theme is what is layered on and around a
+-- pip, the shape is the hole it is all seen through.
+-- Finisher Flash. Saved as one of these keys; settings saved before it had a
+-- Powerful look hold true or false, which FinisherMode reads as subtle or off.
+NCB.FINISHER_MODES = {
+    { key = "off",      label = "Off" },
+    { key = "subtle",   label = "Subtle" },
+    { key = "powerful", label = "Powerful" },
+}
+
+function NCB.FinisherMode(L)
+    local v = L.maxFx
+    if v == true then return "subtle" end
+    if v == "subtle" or v == "powerful" then return v end
+    return "off"
+end
+
+NCB.THEMES = {
+    { key = "flat",   label = "Flat" },
+    { key = "orb",    label = "Orb" },
+    { key = "socket", label = "Socketed" },
 }
 
 NCB.DIRECTIONS = {
@@ -250,6 +308,10 @@ NCB.defaults = {
         pipHeight  = 18,
         spacing    = 5,
         shape      = "rounded",
+        theme      = "flat",     -- flat | orb | socket; see NCB.THEMES
+        -- Finisher Flash: the spec's effect at maximum, on any theme (Effects.lua).
+        -- Off by default, so a row nobody has touched does not start splashing.
+        maxFx      = "off",      -- off | subtle | powerful; read it with NCB.FinisherMode
         direction  = "right",
         texture    = "Flat",
 

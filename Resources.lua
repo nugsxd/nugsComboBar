@@ -205,6 +205,7 @@ end
 NCB.RESOURCES = {
     {
         key = "combo", label = "Combo Points", short = "CP",
+        who = "Rogue, and Druid in Cat Form",
         powerType = PT.ComboPoints or 4, Value = PowerValue,
         max = 5, hardMax = 10,
         color = { 0.90, 0.24, 0.24 },
@@ -214,6 +215,7 @@ NCB.RESOURCES = {
     },
     {
         key = "holyPower", label = "Holy Power", short = "HP",
+        who = "Paladin",
         powerType = PT.HolyPower or 9, Value = PowerValue,
         max = 5, hardMax = 5,
         color = { 0.96, 0.88, 0.50 },
@@ -221,6 +223,7 @@ NCB.RESOURCES = {
     },
     {
         key = "chi", label = "Chi", short = "Chi",
+        who = "Windwalker Monk",
         powerType = PT.Chi or 12, Value = PowerValue,
         max = 5, hardMax = 6,
         color = { 0.35, 0.92, 0.72 },
@@ -228,6 +231,7 @@ NCB.RESOURCES = {
     },
     {
         key = "soulShards", label = "Soul Shards", short = "Shards",
+        who = "Affliction and Demonology Warlock",
         powerType = PT.SoulShards or 7, Value = PowerValue,
         max = 5, hardMax = 5,
         color = { 0.62, 0.38, 0.94 },
@@ -237,6 +241,7 @@ NCB.RESOURCES = {
         -- Destruction only. Same power type as above, read at ten times the
         -- resolution, so the shard being built shows as a partly filled pip.
         key = "soulFragments", label = "Soul Shards (Destruction)", short = "Shards",
+        who = "Destruction Warlock",
         powerType = PT.SoulShards or 7, Value = FragmentValue,
         -- The pips are fed fragments so the shard in progress part-fills, but the
         -- number next to them should read in whole shards.
@@ -255,6 +260,7 @@ NCB.RESOURCES = {
         -- beside them still reads in raw Insanity, because that is what the rest of
         -- the game shows you.
         key = "insanity", label = "Insanity", short = "Insanity",
+        who = "Shadow Priest",
         powerType = PT.Insanity or 13, Value = PowerValue,
         CountValue = PowerValue,
         max = 2, hardMax = 2,
@@ -274,6 +280,7 @@ NCB.RESOURCES = {
     },
     {
         key = "arcaneCharges", label = "Arcane Charges", short = "Charges",
+        who = "Arcane Mage",
         powerType = PT.ArcaneCharges or 16, Value = PowerValue,
         max = 4, hardMax = 4,
         color = { 0.42, 0.62, 1.00 },
@@ -281,6 +288,7 @@ NCB.RESOURCES = {
     },
     {
         key = "runes", label = "Runes", short = "Runes",
+        who = "Death Knight",
         powerType = PT.Runes or 5, Value = PowerValue,
         max = 6, hardMax = 6,
         color = { 0.35, 0.78, 0.96 },
@@ -290,6 +298,7 @@ NCB.RESOURCES = {
     },
     {
         key = "essence", label = "Essence", short = "Essence",
+        who = "Evoker",
         powerType = PT.Essence or 19, Value = PowerValue,
         max = 6, hardMax = 6,
         color = { 0.34, 0.82, 0.86 },
@@ -302,24 +311,28 @@ NCB.RESOURCES = {
     ----------------------------------------------------------------------------
     {
         key = "maelstrom", label = "Maelstrom Weapon", short = "MSW",
+        who = "Enhancement Shaman",
         spellID = SPELL_MAELSTROM, Value = AuraValue, aura = true,
         max = 10, hardMax = 10, extra = true,
         color = { 0.20, 0.62, 0.98 },
     },
     {
         key = "icicles", label = "Icicles", short = "Icicles",
+        who = "Frost Mage",
         spellID = SPELL_ICICLES, Value = AuraValue, aura = true,
         max = 5, hardMax = 5, extra = true,
         color = { 0.72, 0.92, 1.00 },
     },
     {
         key = "spearTip", label = "Tip of the Spear", short = "Tip",
+        who = "Survival Hunter",
         spellID = SPELL_SPEAR_TIP, Value = AuraValue, aura = true,
         max = 3, hardMax = 3, extra = true,
         color = { 0.62, 0.86, 0.36 },
     },
     {
         key = "soulCleave", label = "Soul Fragments", short = "Fragments",
+        who = "Vengeance Demon Hunter",
         spellID = SPELL_SOUL_CLEAVE, Value = CastCountValue, castCount = true,
         max = 5, hardMax = 6, extra = true,
         color = { 0.72, 0.34, 0.86 },
@@ -330,6 +343,7 @@ NCB.RESOURCES = {
         -- every value change rather than only on a spec change, because entering
         -- Void Metamorphosis moves the stacks to a different aura AND changes the cap.
         key = "devourerSouls", label = "Souls (Devourer)", short = "Souls",
+        who = "Devourer Demon Hunter",
         Value = DevourerValue, aura = true, dynamic = true,
         Cap = DevourerCap,
         max = 5, hardMax = 5, extra = true,
@@ -773,8 +787,13 @@ function NCB.Diagnostics()
     -- usually one widget call that quietly threw.
     local L = NCB.db and NCB.db.look
     if L then
-        print(("  shape: |cffffd479%s|r   border: |cffffd479%s|r   empty: |cffffd479%s|r")
-            :format(tostring(L.shape),
+        print(("  shape: |cffffd479%s|r   theme: |cffffd479%s|r   border: |cffffd479%s|r   empty: |cffffd479%s|r")
+            :format(L.shape == "class"
+                        and ("class (" .. NCB.ResolveShape("class",
+                            Resources.active and Resources.active.key, Resources.class,
+                            (Resources.barSpan or 1) > 1) .. ")")
+                        or tostring(L.shape),
+                    tostring(L.theme),
                     L.showBorder and (L.borderSize .. "px") or "off",
                     tostring(L.emptyStyle)))
         print(("  at max - glow: |cffffd479%s|r  recolour: |cffffd479%s|r")
