@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.16.0
 
 - **Class pip shapes.** A new **Class** choice on the Appearance tab draws each
   resource as a shape of its own: a slashed coin for Rogue combo points, a claw for
