@@ -1087,6 +1087,22 @@ local cache = {}  -- built effects, by key and pip count
 local current     -- the effect on screen, or nil
 local wasFull
 
+-- How far each of a particle's animations travels. Separate from making them, because
+-- the distances follow the row's length and an effect outlives a change of pip size.
+local function SetMoves(part, p)
+    local a, b = part.moves[1], part.moves[2]
+    if not a then return end
+    a.along = p.along
+    if p.hop then
+        a.dx, a.dy, b.dx, b.dy = 0, p.hop, 0, -p.hop
+    elseif p.arc then
+        local dx, up, down = p.arc[1], p.arc[2], p.arc[3]
+        a.dx, a.dy, b.dx, b.dy = dx / 2, up, dx / 2, -down
+    else
+        a.dx, a.dy = p.dx or 0, p.dy or 0
+    end
+end
+
 local function NewParticle(parent, p, loop)
     local t = parent:CreateTexture(nil, p.layer or "ARTWORK")
     t:SetTexture(TEX[p.tex])
@@ -1124,11 +1140,10 @@ local function NewParticle(parent, p, loop)
         down:SetDuration(dur / 2)
         down:SetStartDelay(delay + dur / 2)
         down:SetSmoothing("IN")
-        part.moves[1] = { anim = up,   dx = 0, dy =  p.hop }
-        part.moves[2] = { anim = down, dx = 0, dy = -p.hop }
+        part.moves[1] = { anim = up }
+        part.moves[2] = { anim = down }
     elseif p.arc then
         -- A splash: rise while drifting half the way, then fall the rest.
-        local dx, up, down = p.arc[1], p.arc[2], p.arc[3]
         local rise = ag:CreateAnimation("Translation")
         rise:SetDuration(dur * 0.45)
         rise:SetStartDelay(delay)
@@ -1137,8 +1152,8 @@ local function NewParticle(parent, p, loop)
         fall:SetDuration(dur * 0.55)
         fall:SetStartDelay(delay + dur * 0.45)
         fall:SetSmoothing("IN")
-        part.moves[1] = { anim = rise, dx = dx / 2, dy =  up }
-        part.moves[2] = { anim = fall, dx = dx / 2, dy = -down }
+        part.moves[1] = { anim = rise }
+        part.moves[2] = { anim = fall }
     elseif p.along then
         -- Back along the row, against its fill direction. Resolved in Place, since
         -- the direction can change without the effect being rebuilt.
@@ -1146,14 +1161,15 @@ local function NewParticle(parent, p, loop)
         move:SetDuration(dur)
         move:SetStartDelay(delay)
         move:SetSmoothing(p.smooth or "OUT")
-        part.moves[1] = { anim = move, along = p.along }
+        part.moves[1] = { anim = move }
     elseif p.dx or p.dy then
         local move = ag:CreateAnimation("Translation")
         move:SetDuration(dur)
         move:SetStartDelay(delay)
         move:SetSmoothing(p.smooth or "OUT")
-        part.moves[1] = { anim = move, dx = p.dx or 0, dy = p.dy or 0 }
+        part.moves[1] = { anim = move }
     end
+    SetMoves(part, p)
 
     if p.s0 then
         local scale = ag:CreateAnimation("Scale")
@@ -1204,8 +1220,26 @@ local function Build(key, n, ctx)
     return inst
 end
 
+-- The same particles, asked for again at a new row length. An effect always asks for the
+-- same number of them in the same order for one pip count, so each takes the matching
+-- answer: where it sits, its size and how far it goes. Making new ones instead would
+-- leak a set of textures per step of a slider drag.
+local function Remeasure(inst, ctx)
+    for _, loop in ipairs({ false, true }) do
+        local list, i = loop and inst.loop or inst.burst, 0
+        FX[inst.key](function(p)
+            i = i + 1
+            local part = list[i]
+            if part then
+                part.p = p
+                SetMoves(part, p)
+            end
+        end, ctx, loop)
+    end
+end
+
 -- Sizes and places every particle for the current pip size and direction. Cheap, and
--- run on every rebuild, so built effects never need rebuilding for a size change.
+-- run on every rebuild.
 local function Place(inst, ctx, pips)
     local u = ctx.u
     for _, list in ipairs({ inst.burst, inst.loop }) do
@@ -1323,10 +1357,15 @@ function Effects:Rebuild(anchor, pips, info)
 
     local id = key .. ":" .. info.count .. ":" .. (ctx.vertical and "v" or "h")
     local inst = cache[id]
+    -- What an effect reads off the row itself, rather than off a pip.
+    local shape = ("%.3f:%.3f:%.3f:%d:%d"):format(ctx.rw, ctx.rh, ctx.step, ctx.dirx, ctx.diry)
     if not inst then
         inst = Build(key, info.count, ctx)
         cache[id] = inst
+    elseif inst.shape ~= shape then
+        Remeasure(inst, ctx)
     end
+    if inst then inst.shape = shape end
     if inst ~= current then Stop(current) end
     current = inst
     if not inst then return end

@@ -43,6 +43,7 @@ local Cycling
 local lastPlain
 
 local MASK_PATH    = "Interface\\AddOns\\nugsComboBar\\mask-%s"
+local MASKPAD_PATH = "Interface\\AddOns\\nugsComboBar\\maskpad-%s"
 local MASKINV_PATH = "Interface\\AddOns\\nugsComboBar\\maskinv-%s"
 local GLOW_PATH    = "Interface\\AddOns\\nugsComboBar\\glow-%s"
 -- Orb shading and halo, one of each per shape (themes.js in nugsComboBar-art). Both
@@ -61,6 +62,10 @@ local HALO_ALPHA   = 0.45
 -- the halo. Must match SHAPE_SCALE in nugsComboBar-art\glow.js, or the lit core
 -- stops lining up with the pip it is meant to be lighting.
 local GLOW_TEX_SCALE = 0.62
+
+-- maskinv-*.blp and maskpad-*.blp do the same, to keep a margin all round the shape.
+-- Must match INV_SCALE in nugsComboBar-art\masks.js. maskinv-rect fills its texture.
+local MASKINV_SCALE = 0.75
 
 -- A hair under a whole point. The "row is full" overlay is a StatusBar ranged
 -- (max - EPS, max), so it reads as a plain on/off for integer resources while still
@@ -262,12 +267,45 @@ local function PipSize()
     return L.pipWidth, total
 end
 
+-- The game puts a texture's edges on whole pixels unless told not to, each texture on
+-- its own. That keeps a rectangle sharp, but it moves the layers of a curved pip apart
+-- by up to a pixel, which shows as a border thicker on one side than the other.
+local function SetSnapping(region, on)
+    if region.SetSnapToPixelGrid and region.SetTexelSnappingBias then
+        if region.snapBias == nil then
+            region.snapBias = region.GetTexelSnappingBias and region:GetTexelSnappingBias() or 1
+        end
+        region:SetSnapToPixelGrid(on)
+        region:SetTexelSnappingBias(on and region.snapBias or 0)
+    end
+end
+
 local function StylePip(pip, res, cfg)
     local L = look()
     local w, h = PipSize()
     local inset = L.showBorder and L.borderSize or 0
     local R = NCB.Resources
     local shape = NCB.ResolveShape(L.shape, res and res.key, R.class, (R.barSpan or 1) > 1)
+
+    -- The art is several times larger than a pip. TRILINEAR lets the game use the
+    -- smaller copies stored in each file; its default reads a few texels of the big one
+    -- and skips the rest, which turns a curved border into dots and steps. Not for a
+    -- rectangle, which has no curve to smooth, nor for a long bar, where the smaller
+    -- copies would blur the ends.
+    local smooth = shape ~= "rect" and math.max(w, h) <= math.min(w, h) * 2.5
+    local filter = smooth and "TRILINEAR" or "LINEAR"
+
+    -- A smooth shape is drawn inside a margin. One that reaches the end of its texture
+    -- has its last part-covered pixels cut off square, and a circle grows a stub.
+    local maskPath = (smooth and MASKPAD_PATH or MASK_PATH):format(shape)
+    local maskScale = smooth and MASKINV_SCALE or 1
+
+    -- Lays a region so the shape in its texture ends `cut` inside the pip's edge.
+    local function Fit(region, cut, scale)
+        region:ClearAllPoints()
+        region:SetPoint("CENTER", pip, "CENTER", 0, 0)
+        region:SetSize(math.max(1, w - cut * 2) / scale, math.max(1, h - cut * 2) / scale)
+    end
 
     ------------------------------------------------------------------ geometry
     Guard("geometry", function()
@@ -280,6 +318,13 @@ local function StylePip(pip, res, cfg)
         pip.glow:ClearAllPoints()
         pip.glow:SetPoint("TOPLEFT", pip, "TOPLEFT", -2, 2)
         pip.glow:SetPoint("BOTTOMRIGHT", pip, "BOTTOMRIGHT", 2, -2)
+
+        -- Past the pip's edge, so the mask is what ends a curved border and not the
+        -- edge of the texture being masked.
+        local over = smooth and 2 or 0
+        pip.border:ClearAllPoints()
+        pip.border:SetPoint("TOPLEFT", pip, "TOPLEFT", -over, over)
+        pip.border:SetPoint("BOTTOMRIGHT", pip, "BOTTOMRIGHT", over, -over)
     end)
 
     --------------------------------------------------------------------- masks
@@ -289,25 +334,32 @@ local function StylePip(pip, res, cfg)
     local masksOK = Guard("masks", function()
         for _, m in ipairs(pip.masks) do
             if m ~= pip.maskInnerInv then
-                m:SetTexture(MASK_PATH:format(shape),
-                             "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+                m:SetTexture(maskPath,
+                             "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE", filter)
             end
         end
         -- CLAMP, not CLAMPTOBLACKADDITIVE: this mask is anchored to the INSET rect,
         -- so the border band lies outside its bounds, and clamping to black there
         -- would erase the one part of the border meant to survive. Every shape
-        -- leaves a margin at the texture edge (PAD in masks.js), so the inverted
-        -- mask's edge texels are opaque and clamping to them keeps the band visible.
-        pip.maskInnerInv:SetTexture(MASKINV_PATH:format(shape), "CLAMP", "CLAMP")
+        -- leaves a margin at the texture edge (INV_SCALE and PAD in masks.js), so the
+        -- inverted mask's edge texels are opaque and clamping to them keeps the band.
+        pip.maskInnerInv:SetTexture(MASKINV_PATH:format(shape), "CLAMP", "CLAMP", filter)
 
-        for _, m in ipairs({ pip.maskInner, pip.maskInnerInv, pip.maskShine }) do
-            m:ClearAllPoints()
-            m:SetPoint("TOPLEFT", pip, "TOPLEFT", inset, -inset)
-            m:SetPoint("BOTTOMRIGHT", pip, "BOTTOMRIGHT", -inset, inset)
+        -- A curved edge is half see-through, on the border and the fill alike, and two
+        -- halves over each other let the world show between them. Running the border a
+        -- little way under the fill closes that. Less of it when the empty pip is see-
+        -- through, where the extra would be seen as a thicker border.
+        local under = 0
+        if shape ~= "rect" then
+            under = (L.emptyStyle == "dim" and L.emptyAlpha >= 1) and 1 or 0.5
         end
-        pip.maskBar:SetAllPoints(pip.bar)
-        pip.maskFull:SetAllPoints(pip.full)
-        pip.maskShade:SetAllPoints(pip.shade)
+        Fit(pip.maskInnerInv, inset + under, (shape == "rect") and 1 or MASKINV_SCALE)
+
+        Fit(pip.maskOuter, 0, maskScale)
+        for _, m in ipairs({ pip.maskInner, pip.maskShine, pip.maskBar, pip.maskFull,
+                             pip.maskShade }) do
+            Fit(m, inset, maskScale)
+        end
     end)
     pip.masksOK = masksOK
 
@@ -382,7 +434,7 @@ local function StylePip(pip, res, cfg)
         pip.fullGlow:ClearAllPoints()
         pip.fullGlow:SetPoint("CENTER", pip, "CENTER", 0, 0)
         pip.fullGlow:SetSize(w / GLOW_TEX_SCALE, h / GLOW_TEX_SCALE)
-        pip.fullGlowTex:SetTexture(GLOW_PATH:format(shape))
+        pip.fullGlowTex:SetTexture(GLOW_PATH:format(shape), nil, nil, filter)
         local fg = L.colorFullGlow
         pip.fullGlowTex:SetVertexColor(fg[1], fg[2], fg[3], L.fullGlowStrength)
         pip.fullGlow:Hide()
@@ -405,13 +457,13 @@ local function StylePip(pip, res, cfg)
         local theme = L.theme or "flat"
         local orb, socket = (theme == "orb"), (theme == "socket")
 
-        pip.shadeTex:SetTexture(SHADE_PATH:format(shape))
+        pip.shadeTex:SetTexture(SHADE_PATH:format(shape), nil, nil, filter)
         pip.shade:SetShown(orb)
 
         pip.halo:ClearAllPoints()
         pip.halo:SetPoint("CENTER", pip, "CENTER", 0, 0)
         pip.halo:SetSize(w / GLOW_TEX_SCALE, h / GLOW_TEX_SCALE)
-        pip.haloTex:SetTexture(HALO_PATH:format(shape))
+        pip.haloTex:SetTexture(HALO_PATH:format(shape), nil, nil, filter)
         local c = cfg.color
         pip.haloTex:SetVertexColor(c[1], c[2], c[3], HALO_ALPHA * L.fullGlowStrength)
         pip.halo:SetShown(orb)
@@ -422,19 +474,24 @@ local function StylePip(pip, res, cfg)
 
         -- Socket: a lit rim, then a dark well inside it, both just outside the pip.
         local pad = math.max(2, math.floor(math.min(w, h) * 0.14 + 0.5))
-        local mask = MASK_PATH:format(shape)
         for _, t in ipairs({ pip.socketRim, pip.socketWell }) do
-            t:SetTexture(mask)
-            t:ClearAllPoints()
+            t:SetTexture(maskPath, nil, nil, filter)
         end
-        pip.socketWell:SetPoint("TOPLEFT", pip, "TOPLEFT", -pad, pad)
-        pip.socketWell:SetPoint("BOTTOMRIGHT", pip, "BOTTOMRIGHT", pad, -pad)
+        Fit(pip.socketWell, -pad, maskScale)
         pip.socketWell:SetVertexColor(0.03, 0.03, 0.04, 0.92)
-        pip.socketRim:SetPoint("TOPLEFT", pip, "TOPLEFT", -pad - 1, pad + 1)
-        pip.socketRim:SetPoint("BOTTOMRIGHT", pip, "BOTTOMRIGHT", pad + 1, -pad - 1)
+        Fit(pip.socketRim, -pad - 1, maskScale)
         pip.socketRim:SetVertexColor(0.42, 0.40, 0.36, 0.85)
         pip.socketRim:SetShown(socket)
         pip.socketWell:SetShown(socket)
+    end)
+
+    -- After every SetTexture above, since loading a texture may put its snapping back.
+    Guard("snapping", function()
+        for _, m in ipairs(pip.masks) do SetSnapping(m, not smooth) end
+        for _, t in ipairs({ pip.border, pip.empty, pip.barTex, pip.fullTex, pip.shadeTex,
+                             pip.haloTex, pip.fullGlowTex, pip.socketRim, pip.socketWell }) do
+            SetSnapping(t, not smooth)
+        end
     end)
 end
 
@@ -537,7 +594,12 @@ end
 local function RowSize(count)
     local L = look()
     local horizontal = (L.direction == "right" or L.direction == "left")
-    if count <= 0 then return 1, 1 end
+    if count <= 0 then
+        -- Brewmaster: no pips, but a Stagger bar that needs a width to be. Five pips'
+        -- worth, which is what most classes have.
+        if Display.staggerVisible then return 5 * L.pipWidth + 4 * L.spacing, 1 end
+        return 1, 1
+    end
 
     -- Asked of PipSize rather than recomputed from pipWidth, so the anchor and the
     -- pip inside it cannot disagree about how wide a bar is.
@@ -574,9 +636,8 @@ local function LayoutPips(count)
         elseif L.direction == "left" then
             x, y = w - step * (L.pipWidth + L.spacing) - pw / 2, -ph / 2
         elseif L.direction == "up" then
-            -- From the anchor's bottom, Stagger bar included, as it always was.
-            local ah = h + (Display.staggerVisible and (L.staggerHeight or 6) + 3 or 0)
-            x, y = pw / 2, -(ah - step * (L.pipHeight + L.spacing) - ph / 2)
+            -- From the bottom of the row; the Stagger bar sits under that.
+            x, y = pw / 2, -(h - step * (L.pipHeight + L.spacing) - ph / 2)
         else
             x, y = pw / 2, -(step * (L.pipHeight + L.spacing) + ph / 2)
         end
@@ -668,6 +729,9 @@ function Display:SetLocked(locked)
     anchor.grip:SetShown(not NCB.db.locked)
     lockLabel:SetShown(not NCB.db.locked)
     Display:UpdateVisibility()
+    -- The resource bars are draggable too, and a lock that left them loose would be
+    -- a lock that does not mean what it says.
+    if NCB.Power then NCB.Power:SetLocked(NCB.db.locked) end
     if NCB.RefreshOptions then NCB.RefreshOptions() end
 end
 
@@ -685,9 +749,6 @@ function Display:ToggleLock(locked)
     end
 
     self:SetLocked(locked)
-    -- The resource bars are draggable too, and a lock that left them loose would be
-    -- a lock that does not mean what it says.
-    if NCB.Power then NCB.Power:SetLocked(locked) end
     if locked then
         NCB.Print("locked.")
     else
@@ -763,8 +824,9 @@ function Display:Rebuild()
     if Display.staggerVisible then
         local h = L.staggerHeight or 6
         stagger:ClearAllPoints()
-        stagger:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -3)
-        stagger:SetPoint("TOPRIGHT", anchor, "BOTTOMRIGHT", 0, -3)
+        -- Inside the anchor, in the strip LayoutPips leaves for it.
+        stagger:SetPoint("BOTTOMLEFT", anchor, "BOTTOMLEFT", 0, 0)
+        stagger:SetPoint("BOTTOMRIGHT", anchor, "BOTTOMRIGHT", 0, 0)
         stagger:SetHeight(h)
         stagger.tex:SetTexture(NCB.TexturePath(L.texture))
         stagger:Show()
@@ -800,6 +862,16 @@ function Display:Update()
     -- because knowing that a pip changed is exactly the thing we are not allowed to
     -- know. Degrading here rather than erroring is the whole point of the design.
     local plain = NCB.Plain(value)
+
+    -- The pip that just filled, if one did. `plain` is in raw units, so it comes back
+    -- through the scale to name a pip - Destruction counts in tenths, and a pip is only
+    -- full on the tenth of them.
+    local filled
+    if L.animate and plain and lastPlain then
+        local scale = NCB.Resources:Scale()
+        local now = math.floor(plain / scale + EPS)
+        if now > math.floor(lastPlain / scale + EPS) then filled = now end
+    end
 
     -- Guarded per pip: a value setter that rejects something is a client behaviour I
     -- cannot test for from here, and one refusal must not stop the rest of the row -
@@ -855,12 +927,7 @@ function Display:Update()
 
         Display:UpdateRecharge(pip, res, i, plain)
 
-        -- Pop only the pip that just filled. `plain` is in raw units, so it has to
-        -- come back through the scale to name a pip - Destruction counts in tenths.
-        if L.animate and plain and lastPlain and plain > lastPlain
-           and i == math.ceil(plain / NCB.Resources:Scale()) then
-            Display:Pop(pip)
-        end
+        if i == filled then Display:Pop(pip) end
       end)
     end
 
@@ -903,6 +970,27 @@ end
 -- Spent runes and essence come back one at a time on their own clock, which is the
 -- one thing a StatusBar range cannot express. A radial sweep over the empty pip is
 -- what players already read as "recharging".
+--
+-- Pips fill from the first one along, but any of the six runes can be the one that is
+-- ready. So the pips are matched to the runes in order of readiness: the lit ones to
+-- the runes that are up, and the first empty one to the rune that is back soonest.
+local runeOrder, runeDone = {}, {}
+
+local function SoonerRune(a, b)
+    if runeDone[a] ~= runeDone[b] then return runeDone[a] < runeDone[b] end
+    return a < b
+end
+
+local function SortRunes(count)
+    for i = #runeOrder, count + 1, -1 do runeOrder[i] = nil end
+    for i = 1, count do
+        local start, duration, ready = NCB.Resources:RuneCooldown(i)
+        runeOrder[i] = i
+        runeDone[i] = (ready or not (start and duration)) and 0 or start + duration
+    end
+    table.sort(runeOrder, SoonerRune)
+end
+
 function Display:UpdateRecharge(pip, res, index, plain)
     if not (pip.cd and res.recharging and NCB.db.extras.runeCooldowns) then
         if pip.cd then pip.cd:Hide() end
@@ -910,7 +998,8 @@ function Display:UpdateRecharge(pip, res, index, plain)
     end
 
     if res.key == "runes" then
-        local start, duration, ready = NCB.Resources:RuneCooldown(index)
+        if index == 1 then SortRunes(NCB.Resources.maxPips or 6) end
+        local start, duration, ready = NCB.Resources:RuneCooldown(runeOrder[index] or index)
         if ready or not (start and duration) or duration <= 0 then
             pip.cd:Hide()
         else
@@ -929,6 +1018,7 @@ function Display:UpdateStagger()
         stagger:Hide()
         return
     end
+    stagger:Show()
     -- Both go straight to the widget. Stagger has been observed coming back secret
     -- even though it was not supposed to, so nothing here reads either number.
     pcall(stagger.SetMinMaxValues, stagger, 0, max)
@@ -966,7 +1056,8 @@ function Display:UpdatePulse()
         return
     end
 
-    pulseFrame = pulseFrame or CreateFrame("Frame")
+    -- A child of the anchor, so it stops with it instead of breathing off screen.
+    pulseFrame = pulseFrame or CreateFrame("Frame", nil, anchor)
     pulseFrame:SetScript("OnUpdate", function()
         local LL = look()
         local fg = LL.colorFullGlow
@@ -1094,7 +1185,7 @@ function Display:UpdateVisibility()
         return
     end
 
-    local show = db.enabled and (NCB.Resources.active ~= nil or Cycling())
+    local show = db.enabled and (NCB.Resources.active ~= nil or Display.staggerVisible or Cycling())
 
     -- Flying, a vehicle, a pet battle - each its own switch, read by nugsHide.lua.
     -- Only this addon's own anchor is hidden; Blizzard's resource frames are
@@ -1110,7 +1201,7 @@ function Display:UpdateVisibility()
     -- Soft rules only dim the display; hard ones above hide it outright.
     local dim = false
     if B.visibility == "combat" then
-        dim = not InCombatLockdown()
+        dim = not (InCombatLockdown() or NCB.Resources.inCombat)
     elseif B.visibility == "target" then
         dim = not (UnitName("target") and not UnitIsFriend("player", "target"))
     elseif B.visibility == "spent" then
@@ -1158,14 +1249,19 @@ local cycleFrame
 
 Cycling = function() return (Display.testing or Display.previewing) and true or false end
 
+-- Somewhere to show. A class with no resource of its own still gets a row so the
+-- options window is not a guessing game. Asked again on every re-detect, or the first
+-- spellbook event would take the borrowed row away in the middle of the demo.
+function Display:BorrowResource()
+    Display.fakeResource = nil
+    if NCB.Resources.active or not Cycling() then return end
+    NCB.Resources.active  = NCB.ResourceByKey("combo")
+    NCB.Resources.maxPips = 5
+    Display.fakeResource = true
+end
+
 local function StartCycle()
-    -- Somewhere to show. A class with no resource of its own still gets a row so the
-    -- options window is not a guessing game.
-    if not NCB.Resources.active then
-        NCB.Resources.active  = NCB.ResourceByKey("combo")
-        NCB.Resources.maxPips = 5
-        Display.fakeResource = true
-    end
+    if not Display.fakeResource then Display:BorrowResource() end
 
     testValue, testDirection = 0, 1
     Display:Rebuild()
@@ -1199,7 +1295,6 @@ local function StopCycle()
     if cycleFrame then cycleFrame:SetScript("OnUpdate", nil) end
     -- Refresh rather than Rebuild: the cycle may have borrowed a resource this
     -- character does not have, and only a re-detect undoes that.
-    Display.fakeResource = nil
     NCB.Resources:Refresh()
 end
 
@@ -1215,7 +1310,18 @@ function Display:SetPreview(on)
     end
 end
 
+-- A pull ends the demo: sample pips cannot be told apart from your own.
+function Display:StopTest()
+    if not Display.testing then return end
+    Display.testing = false
+    if not Display.previewing then StopCycle() end
+end
+
 function Display:Test()
+    if not Display.testing and InCombatLockdown() then
+        NCB.Print("the demo cannot run during combat - try again after the fight.")
+        return
+    end
     Display.testing = not Display.testing
     if Display.testing then
         StartCycle()

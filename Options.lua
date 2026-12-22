@@ -202,7 +202,6 @@ local function HeaderBar(f, titleText, tailText)
     header:SetPoint("TOPRIGHT", -1, -1)
     header:SetHeight(30)
     header:EnableMouse(true)
-    header:RegisterForDrag("LeftButton")
 
     -- Dragging, and the guarantee that a move ends: from the shared nugsMove.lua,
     -- which asserts that a frame nobody is holding is not moving rather than closing
@@ -330,11 +329,13 @@ local function Slider(parent, title, minV, maxV, step, getter, setter, fmt)
     }
 
     local function CommitTyped(text)
-        local n = tonumber(text)
+        -- The box shows its unit ("26 px"), so a number typed in front of one counts.
+        local n = tonumber(text) or tonumber(text:match("^%s*(-?%d*%.?%d+)"))
         -- Do nothing when the text already matches the live value. Losing focus fires
         -- this too, so clicking straight onto the slider would otherwise re-apply
         -- whatever was in the box over the value you just clicked - which reads as
         -- the slider jumping out from under you.
+        if text == string.format(fmt or "%.2f", getter() or 0) then n = nil end
         if n and math.abs(n - (getter() or 0)) < 1e-6 then n = nil end
         if n then
             if n < minV then n = minV elseif n > maxV then n = maxV end
@@ -532,6 +533,21 @@ end
 -- screen button underneath the popup, shown and hidden with it. It swallows the click
 -- that dismisses - first click closes, second one acts - which is how every dropdown
 -- in the game behaves, Blizzard's included.
+-- Listen for Escape, but never at the price of the keyboard. A frame that listens
+-- without passing keys on swallows all of them, and passing them on cannot be switched
+-- on in combat - so one first built mid-fight stays deaf until it is next opened.
+local function ListenForKeys(frame)
+    local function listen()
+        if frame.nugsListening or InCombatLockdown() then return end
+        frame.nugsListening = true
+        frame:SetPropagateKeyboardInput(true)
+        frame:EnableKeyboard(true)
+    end
+    frame:EnableKeyboard(false)
+    frame:HookScript("OnShow", listen)
+    listen()
+end
+
 local function AttachPopupBehaviour(popup, closeOnOutside)
     local catcher
     if closeOnOutside then
@@ -546,8 +562,7 @@ local function AttachPopupBehaviour(popup, closeOnOutside)
     -- for every other key, so this never swallows movement or typing; it is turned off
     -- only for the Escape that is actually being handled, which is what stops the same
     -- press also reaching CloseSpecialWindows and shutting the window.
-    popup:EnableKeyboard(true)
-    SafePropagate(popup, true)
+    ListenForKeys(popup)
     popup:SetScript("OnKeyDown", function(self, key)
         if key == "ESCAPE" and not InCombatLockdown() then
             SafePropagate(self, false)
@@ -581,6 +596,9 @@ local function AttachPopupBehaviour(popup, closeOnOutside)
         SafePropagate(self, true)
         if catcher then catcher:Hide() end
     end)
+    -- Frames are born shown, so without this the first opening is not a change and
+    -- nothing above runs for it.
+    popup:Hide()
     return popup
 end
 
@@ -1047,7 +1065,7 @@ local function ShapeRow(parent)
             local R = NCB.Resources
             local key = NCB.ResolveShape(shape.key, R.active and R.active.key, R.class, false)
             mask:SetTexture("Interface\\AddOns\\nugsComboBar\\mask-" .. key,
-                            "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+                            "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE", "TRILINEAR")
         end
         b.SetIcon()
 
@@ -1500,8 +1518,8 @@ local function BuildAppearance(p)
            "across the whole row: poison drips for Assassination, a coin flip for\n" ..
            "Outlaw, a shadow splash for Subtlety. Powerful is one big finisher on the\n" ..
            "final pip: Envenom, Chaos Bolt, Glacial Spike and so on, one per spec.\n" ..
-           "Buff-stack resources (Maelstrom Weapon, Icicles, Tip of the Spear, Soul\n" ..
-           "Fragments, Devourer) play only the quiet loop, never the burst.")
+           "When the game keeps a count hidden, as it can for buff stacks, only the\n" ..
+           "quiet loop plays, not the burst.")
 
     L:Header("Size and spacing")
     -- Up to 250 because a pip and a bar are the same control here, and a bar wants
@@ -1553,8 +1571,8 @@ local function BuildAppearance(p)
     R:Add(Check(content, "Pop a pip when it fills",
         function() return look().animate end,
         function(v) look().animate = v end,
-        "Needs to notice that the count went up. Buff-stack resources arrive as " ..
-        "secret values in 12.0, so those draw perfectly but do not animate."), ROW_H)
+        "Needs to notice that the count went up. When the game keeps a count hidden, " ..
+        "as it can for buff stacks, the pips still fill but do not pop."), ROW_H)
     R:Add(Slider(content, "How big a pop", 1.0, 1.6, 0.02,
         function() return look().gainPop end,
         function(v) look().gainPop = v end, "%.2fx"), 42,
@@ -1631,7 +1649,13 @@ local function BuildColours(p)
         end
         local key = res.key
         local isMine = function()
-            return NCB.Resources.active and NCB.Resources.active.key == key
+            local own = NCB.Resources:Own()
+            return own and own.key == key
+        end
+        -- Also a cap too big for pips, which is drawn as a bar without being asked.
+        local isBar = function()
+            return NCB.ResourceConfig(key).barMode
+                   or (isMine() and (NCB.Resources.barSpan or 1) > 1)
         end
         col:Add(Swatch(content, res.label,
             function() return NCB.ResourceConfig(key).color end, false, isMine), ROW_H)
@@ -1654,7 +1678,7 @@ local function BuildColours(p)
                 if v and look().countMode == "none" then
                     look().countMode = "center"
                     NCB.Print("turned the number on so the bar has something to read; "
-                              .. "it is under Look if you want it elsewhere.")
+                              .. "it is on the Appearance tab, under Number, if you want it elsewhere.")
                 end
 
                 NCB.Resources:Refresh()
@@ -1677,7 +1701,10 @@ local function BuildColours(p)
                 NCB.Resources:Refresh()
                 NCB.Display:Rebuild()
             end, "%d%%"),
-            42, function() return NCB.ResourceConfig(key).barMode end, 16)
+            42, isBar, 16)
+        if res.markSpell then
+            col:Hint("0% follows what " .. res.markSpell .. " costs.", isBar)
+        end
 
         if res.blizz then
             col:Add(Check(content, "Hide Blizzard's version",
@@ -1731,7 +1758,8 @@ local function BuildExtras(p)
     end
     local function activeIs(key)
         return function()
-            return NCB.Resources.active and NCB.Resources.active.key == key
+            local own = NCB.Resources:Own()
+            return own and own.key == key
         end
     end
 
@@ -1778,7 +1806,7 @@ local function BuildExtras(p)
     G:Header("What this spec has")
     local status = Label(content, "", "GameFontHighlightSmall", C.text)
     status.Refresh = function()
-        local res = NCB.Resources.active
+        local res = NCB.Resources:Own()
         if not res then
             status:SetText("|cffff8080No class resource for this spec.|r Nothing is drawn. " ..
                 "|cffffd479/ncb test|r still shows a demo row if you want to place it.")
@@ -1796,8 +1824,8 @@ local function BuildExtras(p)
     G:Hint("12.0 moved several class resources off the power system entirely.\n" ..
            "Maelstrom Weapon, Icicles and Tip of the Spear are buff stacks now, and\n" ..
            "Vengeance's Soul Fragments are a cast count. They are all drawn here the\n" ..
-           "same way, but the game hands their counts over as secret values, so those\n" ..
-           "resources do not animate.")
+           "same way. The game can keep those counts hidden, and while it does the\n" ..
+           "pips fill but do not animate.")
 
     G:Header("Try it out")
     G:Add(Button(content, "Cycle the pips", 200, 22, function()
@@ -2208,12 +2236,16 @@ combatWatch:SetScript("OnEvent", function()
         if NCB.RefreshOptions then NCB.RefreshOptions() end
     end
     if window and window:IsShown() then window:Hide() end
+    NCB.Display:StopTest()
 end)
 
 function NCB.ToggleOptions()
     EnsureWindow()
     if window:IsShown() then
         window:Hide()
+    elseif InCombatLockdown() then
+        -- The pips demo themselves while the window is open.
+        NCB.Print("the settings cannot be opened during combat - try again after the fight.")
     else
         window:Show()
     end

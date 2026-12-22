@@ -97,19 +97,23 @@ end
 function NCB.TextureList() return MediaList(STOCK_TEXTURES, "statusbar") end
 function NCB.FontList()    return MediaList(STOCK_FONTS,    "font")      end
 
-function NCB.TexturePath(name)
-    for _, entry in ipairs(NCB.TextureList()) do
+-- One name to one path. Asked for directly rather than looked up in the lists above:
+-- those fetch every texture and font you have installed, and this runs for every pip
+-- on every step of a slider drag.
+local function MediaPath(stock, lsmKind, name)
+    for _, entry in ipairs(stock) do
         if entry.name == name then return entry.path end
     end
-    return STOCK_TEXTURES[1].path
+    local LSM = _G.LibStub and _G.LibStub("LibSharedMedia-3.0", true)
+    if LSM and name then
+        local ok, path = pcall(LSM.Fetch, LSM, lsmKind, name, true)
+        if ok and type(path) == "string" then return path end
+    end
+    return stock[1].path
 end
 
-function NCB.FontPath(name)
-    for _, entry in ipairs(NCB.FontList()) do
-        if entry.name == name then return entry.path end
-    end
-    return STOCK_FONTS[1].path
-end
+function NCB.TexturePath(name) return MediaPath(STOCK_TEXTURES, "statusbar", name) end
+function NCB.FontPath(name)    return MediaPath(STOCK_FONTS, "font", name) end
 
 --------------------------------------------------------------------------------
 -- Choice lists
@@ -456,18 +460,23 @@ local function NormaliseSettings()
     end
 end
 
+-- Everything that has to follow when the settings are replaced wholesale, whether by a
+-- copy from another character, a saved profile or a reset.
+function NCB.ApplyAll()
+    CopyDefaults(NCB.db, NCB.defaults)
+    NormaliseSettings()
+    if NCB.Resources then NCB.Resources:Refresh() end
+    if NCB.Display then NCB.Display:Rebuild() end
+    if NCB.Power then NCB.Power:Rebuild() end
+    if NCB.RefreshOptions then NCB.RefreshOptions() end
+end
+
 local function InitDB()
     -- Settings are per character. See nugsProfile.lua for why nothing is linked.
     NCB.db = NCB.Profile:Init({
         global   = "nugsComboBarDB",
         defaults = NCB.defaults,
-        onApply  = function()
-            NormaliseSettings()
-            if NCB.Resources then NCB.Resources:Refresh() end
-            if NCB.Display then NCB.Display:Rebuild() end
-            if NCB.Power then NCB.Power:Rebuild() end
-            if NCB.RefreshOptions then NCB.RefreshOptions() end
-        end,
+        onApply  = NCB.ApplyAll,
     })
 
     nugsComboBarCharDB = CopyDefaults(nugsComboBarCharDB or {}, NCB.charDefaults)
@@ -500,6 +509,7 @@ local PROFILE_SKIP = {
     activeProfile = true,   -- a record ABOUT profiles, never part of one
     minimapAngle  = true,   -- where you dragged the button is not a look
     minimapHidden = true,
+    locked        = true,   -- whether you are placing things right now
 }
 
 local function ProfileDeepCopy(v)
@@ -542,10 +552,7 @@ function NCB.LoadProfile(name)
         if not PROFILE_SKIP[k] then NCB.db[k] = ProfileDeepCopy(v) end
     end
     NCB.Profile.account.activeProfile = name
-    -- A profile saved by an older version can carry settings that have since moved.
-    NormaliseSettings()
-    if NCB.Display and NCB.Display.Rebuild then NCB.Display:Rebuild() end
-    if NCB.RefreshOptions then NCB.RefreshOptions() end
+    NCB.ApplyAll()
     return true
 end
 
@@ -555,9 +562,9 @@ end
 -- Returns the name and whether the live settings still MATCH it. Loading a profile
 -- and then nudging one slider leaves you on "Raid, modified" - which is the honest
 -- answer, and the one that stops somebody assuming their change was saved.
-local function ProfileSnapshot()
+local function ProfileSnapshot(from)
     local snap = {}
-    for k, v in pairs(NCB.db) do
+    for k, v in pairs(from) do
         if not PROFILE_SKIP[k] then snap[k] = ProfileDeepCopy(v) end
     end
     return snap
@@ -575,7 +582,7 @@ function NCB.ProfileStatus()
     local name = NCB.Profile.account.activeProfile
     local stored = name and NCB.Profile.account.profiles and NCB.Profile.account.profiles[name]
     if not stored then return nil, false end
-    return name, SameSettings(ProfileSnapshot(), stored)
+    return name, SameSettings(ProfileSnapshot(NCB.db), ProfileSnapshot(stored))
 end
 
 function NCB.DeleteProfile(name)
@@ -594,28 +601,14 @@ end
 -- display somewhere you cannot find is not a reset.
 function NCB.ResetAll()
     if not NCB.db then return end
-    for _, section in ipairs({ "anchor", "look", "behaviour", "extras" }) do
-        local t = NCB.db[section]
-        for k in pairs(t) do t[k] = nil end
-        CopyDefaults(t, NCB.defaults[section])
+    for _, section in ipairs({ "anchor", "look", "behaviour", "extras",
+                               "power", "power2", "hideWhen" }) do
+        NCB.db[section] = CopyDefaults({}, NCB.defaults[section])
     end
+    NCB.db.enabled   = NCB.defaults.enabled
     NCB.db.resources = {}
-    for _, res in ipairs(NCB.RESOURCES) do
-        NCB.db.resources[res.key] = CopyDefaults({}, {
-            enabled      = true,
-            hideBlizzard = true,
-            -- One bar instead of a row of pips. Off by default: pips are what this
-            -- addon is, and changing what an existing setup looks like on upgrade is
-            -- not a favour.
-            barMode      = false,
-            -- Where to draw a threshold line on the bar, as a PERCENTAGE of it.
-            -- Zero is off. Only drawn in bar mode - see StylePip for why.
-            markAt       = 0,
-            color        = { res.color[1], res.color[2], res.color[3] },
-            perPointColor= res.perPointColor and true or false,
-        })
-    end
-    NCB.Display:Rebuild()
+    -- Fills the resources back in from the registry.
+    NCB.ApplyAll()
 end
 
 --------------------------------------------------------------------------------
@@ -737,7 +730,7 @@ SlashCmdList["NUGSCOMBOBAR"] = function(msg)
 
     elseif cmd == "on" or cmd == "off" then
         db.enabled = (cmd == "on")
-        NCB.Display:Rebuild()
+        NCB.ApplyAll()
         NCB.Print("display " .. (db.enabled and "enabled" or "disabled") .. ".")
 
     elseif cmd == "unlock" then

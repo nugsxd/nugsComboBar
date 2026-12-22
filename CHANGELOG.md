@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.17.0
+
+- **Smoother pips.** Circles, rounded pips and the class shapes no longer have jagged,
+  broken borders, and the Orb theme's shading and halo are sharper. Rectangles and long
+  bars look the same.
+- **Brewmasters get their Stagger bar.** It never showed, because the spec has no other
+  resource for this addon to draw.
+- **Death Knight runes** recharge in order: the sweep on the first empty pip is the rune
+  that's back soonest.
+- Blizzard's own resource bar only comes back if this addon hid it. Switching "Hide
+  Blizzard's bar" off could bring up another spec's empty bar.
+- Show in combat reacts the moment the fight starts, and Show with a target the moment
+  you pick one.
+- Loading a profile, copying a character's settings and "Reset" now cover everything,
+  including the power bars and the hide options.
+- The second power bar uses its own resource's colour.
+- The demo stops when a fight starts, and the settings window doesn't open in combat,
+  because both put sample pips on your real bar.
+- Clicking outside a list closes it the first time you open it too, and opening one in
+  combat no longer eats your key presses.
+- Lighter: changing a setting no longer looks up every font and texture you have.
+- **Devourer Demon Hunters get a full-width bar.** With a soul cap too big for pips, it
+  was drawn one pip wide.
+- "Mark at" works for Insanity. Leave it at 0% to follow the spell's cost.
+- Destruction's shards pop when a whole shard fills, not on every fragment.
+- Finisher Flash effects fit the row again after you change the pip size or spacing.
+- The demo on a class without a resource, such as Warrior, keeps running and no longer
+  says Combo Points are yours.
+- Typing a number into a slider's box works with its unit still there, like "30 px".
+
 ## 0.16.0
 
 - **Class pip shapes.** A new **Class** choice on the Appearance tab draws each

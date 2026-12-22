@@ -140,7 +140,6 @@ local function DevourerCap()
     end
     return lastDevourerCap or 5
 end
-NCB.DevourerCap = DevourerCap
 
 -- Where a threshold line belongs on the bar, as a fraction of it.
 --
@@ -154,6 +153,10 @@ NCB.DevourerCap = DevourerCap
 -- only carry one.
 local function MarkFraction(res, cfg)
     if not (res and cfg) then return nil end
+
+    -- A mark somebody set wins. Zero, where the slider starts, means "work it out".
+    local at = tonumber(cfg.markAt) or 0
+    if at > 0 and at < 100 then return at / 100 end
 
     local spell = res.markSpell
     if spell and C_Spell and C_Spell.GetSpellPowerCost and res.powerType then
@@ -176,9 +179,6 @@ local function MarkFraction(res, cfg)
             end
         end
     end
-
-    local at = tonumber(cfg.markAt) or 0
-    if at > 0 and at < 100 then return at / 100 end
 
     -- A resource that has an obvious threshold gets a line without anybody setting
     -- one. The slider defaults to zero and a zero means "off", so a resource whose
@@ -204,17 +204,16 @@ end
 --------------------------------------------------------------------------------
 NCB.RESOURCES = {
     {
-        key = "combo", label = "Combo Points", short = "CP",
+        key = "combo", label = "Combo Points",
         who = "Rogue, and Druid in Cat Form",
         powerType = PT.ComboPoints or 4, Value = PowerValue,
         max = 5, hardMax = 10,
         color = { 0.90, 0.24, 0.24 },
         charged = true,          -- Supercharged points get their own colour
         blizz = { "RogueComboPointBarFrame", "DruidComboPointBarFrame" },
-        events = { "UNIT_POWER_POINT_CHARGE" },
     },
     {
-        key = "holyPower", label = "Holy Power", short = "HP",
+        key = "holyPower", label = "Holy Power",
         who = "Paladin",
         powerType = PT.HolyPower or 9, Value = PowerValue,
         max = 5, hardMax = 5,
@@ -222,7 +221,7 @@ NCB.RESOURCES = {
         blizz = { "PaladinPowerBarFrame" },
     },
     {
-        key = "chi", label = "Chi", short = "Chi",
+        key = "chi", label = "Chi",
         who = "Windwalker Monk",
         powerType = PT.Chi or 12, Value = PowerValue,
         max = 5, hardMax = 6,
@@ -230,7 +229,7 @@ NCB.RESOURCES = {
         blizz = { "MonkHarmonyBarFrame" },
     },
     {
-        key = "soulShards", label = "Soul Shards", short = "Shards",
+        key = "soulShards", label = "Soul Shards",
         who = "Affliction and Demonology Warlock",
         powerType = PT.SoulShards or 7, Value = PowerValue,
         max = 5, hardMax = 5,
@@ -240,7 +239,7 @@ NCB.RESOURCES = {
     {
         -- Destruction only. Same power type as above, read at ten times the
         -- resolution, so the shard being built shows as a partly filled pip.
-        key = "soulFragments", label = "Soul Shards (Destruction)", short = "Shards",
+        key = "soulFragments", label = "Soul Shards (Destruction)",
         who = "Destruction Warlock",
         powerType = PT.SoulShards or 7, Value = FragmentValue,
         -- The pips are fed fragments so the shard in progress part-fills, but the
@@ -259,7 +258,7 @@ NCB.RESOURCES = {
         -- pip in progress part-filling exactly as a Destruction shard does. The number
         -- beside them still reads in raw Insanity, because that is what the rest of
         -- the game shows you.
-        key = "insanity", label = "Insanity", short = "Insanity",
+        key = "insanity", label = "Insanity",
         who = "Shadow Priest",
         powerType = PT.Insanity or 13, Value = PowerValue,
         CountValue = PowerValue,
@@ -279,7 +278,7 @@ NCB.RESOURCES = {
         color = { 0.52, 0.32, 0.88 },
     },
     {
-        key = "arcaneCharges", label = "Arcane Charges", short = "Charges",
+        key = "arcaneCharges", label = "Arcane Charges",
         who = "Arcane Mage",
         powerType = PT.ArcaneCharges or 16, Value = PowerValue,
         max = 4, hardMax = 4,
@@ -287,17 +286,16 @@ NCB.RESOURCES = {
         blizz = { "MageArcaneChargesFrame" },
     },
     {
-        key = "runes", label = "Runes", short = "Runes",
+        key = "runes", label = "Runes",
         who = "Death Knight",
         powerType = PT.Runes or 5, Value = PowerValue,
         max = 6, hardMax = 6,
         color = { 0.35, 0.78, 0.96 },
         recharging = true,       -- spent runes sweep as they come back
         blizz = { "RuneFrame" },
-        events = { "RUNE_POWER_UPDATE" },
     },
     {
-        key = "essence", label = "Essence", short = "Essence",
+        key = "essence", label = "Essence",
         who = "Evoker",
         powerType = PT.Essence or 19, Value = PowerValue,
         max = 6, hardMax = 6,
@@ -310,43 +308,42 @@ NCB.RESOURCES = {
     -- Resources that are not power types in 12.0. Same pips, different reader.
     ----------------------------------------------------------------------------
     {
-        key = "maelstrom", label = "Maelstrom Weapon", short = "MSW",
+        key = "maelstrom", label = "Maelstrom Weapon",
         who = "Enhancement Shaman",
         spellID = SPELL_MAELSTROM, Value = AuraValue, aura = true,
-        max = 10, hardMax = 10, extra = true,
+        max = 10, hardMax = 10,
         color = { 0.20, 0.62, 0.98 },
     },
     {
-        key = "icicles", label = "Icicles", short = "Icicles",
+        key = "icicles", label = "Icicles",
         who = "Frost Mage",
         spellID = SPELL_ICICLES, Value = AuraValue, aura = true,
-        max = 5, hardMax = 5, extra = true,
+        max = 5, hardMax = 5,
         color = { 0.72, 0.92, 1.00 },
     },
     {
-        key = "spearTip", label = "Tip of the Spear", short = "Tip",
+        key = "spearTip", label = "Tip of the Spear",
         who = "Survival Hunter",
         spellID = SPELL_SPEAR_TIP, Value = AuraValue, aura = true,
-        max = 3, hardMax = 3, extra = true,
+        max = 3, hardMax = 3,
         color = { 0.62, 0.86, 0.36 },
     },
     {
-        key = "soulCleave", label = "Soul Fragments", short = "Fragments",
+        key = "soulCleave", label = "Soul Fragments",
         who = "Vengeance Demon Hunter",
         spellID = SPELL_SOUL_CLEAVE, Value = CastCountValue, castCount = true,
-        max = 5, hardMax = 6, extra = true,
+        max = 5, hardMax = 6,
         color = { 0.72, 0.34, 0.86 },
-        events = { "SPELL_UPDATE_CHARGES" },
     },
     {
         -- Devourer. `dynamic` means the pip count and the scale are recomputed on
         -- every value change rather than only on a spec change, because entering
         -- Void Metamorphosis moves the stacks to a different aura AND changes the cap.
-        key = "devourerSouls", label = "Souls (Devourer)", short = "Souls",
+        key = "devourerSouls", label = "Souls (Devourer)",
         who = "Devourer Demon Hunter",
         Value = DevourerValue, aura = true, dynamic = true,
         Cap = DevourerCap,
-        max = 5, hardMax = 5, extra = true,
+        max = 5, hardMax = 5,
         color = { 0.55, 0.28, 0.72 },
     },
 }
@@ -540,7 +537,14 @@ function Resources:Detect()
     -- have spanned means switching between the two modes changes the shape of the
     -- display without moving it or changing how much room it takes, which is the
     -- behaviour somebody toggling back and forth to compare them expects.
-    self.barSpan = (res and BarMode(res)) and math.max(1, NaturalCount(res)) or 1
+    --
+    -- A cap too large for pips has already collapsed to one, with or without bar mode,
+    -- so its natural count is no width at all. It gets the resource's usual row.
+    if res and res.Cap and NaturalCount(res) == 1 and self.scale > 1 then
+        self.barSpan = res.max
+    else
+        self.barSpan = (res and BarMode(res)) and math.max(1, NaturalCount(res)) or 1
+    end
 
     -- Part of the resolved shape, so a cost that moves because a talent changed
     -- redraws the line instead of leaving it where it was.
@@ -558,6 +562,13 @@ end
 -- rather than reading res.scale, because for Devourer it changes mid-fight.
 function Resources:Scale()
     return self.scale or (self.active and self.active.scale) or 1
+end
+
+-- The resource this character really has. The demo borrows combo points for a class
+-- that has none, and nothing that DESCRIBES the character may mistake them for its own.
+function Resources:Own()
+    if NCB.Display.fakeResource then return nil end
+    return self.active
 end
 
 -- The number the pips are fed. May be secret; that is the whole point of the pip
@@ -609,6 +620,23 @@ end
 -- InCombatLockdown and the work is re-run when combat drops.
 --------------------------------------------------------------------------------
 local blizzardPending = false
+local hiddenByUs = {}
+
+-- One answer per frame. Two resources can share one (Soul Shards and Destruction's
+-- fragments), and the one you are playing decides.
+function Resources:FramesToHide()
+    local want = {}
+    if not NCB.db.enabled then return want end
+    for _, res in ipairs(NCB.RESOURCES) do
+        local cfg = NCB.ResourceConfig(res.key)
+        for _, name in ipairs(res.blizz or {}) do
+            if want[name] == nil or res == self.active then
+                want[name] = (cfg and cfg.enabled and cfg.hideBlizzard) and true or false
+            end
+        end
+    end
+    return want
+end
 
 function Resources:ApplyBlizzardVisibility()
     if InCombatLockdown() then
@@ -618,20 +646,20 @@ function Resources:ApplyBlizzardVisibility()
     blizzardPending = false
     if not NCB.db then return end
 
-    for _, res in ipairs(NCB.RESOURCES) do
-        if res.blizz then
-            local cfg = NCB.ResourceConfig(res.key)
-            local hide = cfg and cfg.enabled and cfg.hideBlizzard
-            for _, name in ipairs(res.blizz) do
-                local frame = _G[name]
-                if frame then
-                    if hide then
-                        frame:Hide()
-                    else
-                        frame:Show()
-                    end
-                end
-            end
+    local want = self:FramesToHide()
+    for name, hide in pairs(want) do
+        local frame = _G[name]
+        if frame and hide and frame:IsShown() then
+            hiddenByUs[name] = true
+            frame:Hide()
+        end
+    end
+    -- Only what was taken down is put back. Blizzard keeps the frames of other specs
+    -- and forms hidden for itself, and showing those would draw an empty bar.
+    for name in pairs(hiddenByUs) do
+        if not want[name] then
+            hiddenByUs[name] = nil
+            _G[name]:Show()
         end
     end
 end
@@ -680,7 +708,7 @@ function Resources:Init()
         "PLAYER_ENTERING_WORLD",
         "PLAYER_TALENT_UPDATE", "UPDATE_SHAPESHIFT_FORM", "SPELLS_CHANGED",
         "RUNE_POWER_UPDATE", "SPELL_UPDATE_CHARGES",
-        "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED",
+        "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED", "PLAYER_TARGET_CHANGED",
         "PET_BATTLE_OPENING_START", "PET_BATTLE_CLOSE",
         "UNIT_ENTERED_VEHICLE", "UNIT_EXITED_VEHICLE",
     }) do
@@ -688,6 +716,10 @@ function Resources:Init()
     end
 
     frame:SetScript("OnEvent", function(_, event)
+        -- The game's own answer still says "not in combat" while this event runs.
+        if event == "PLAYER_REGEN_DISABLED" then Resources.inCombat = true
+        elseif event == "PLAYER_REGEN_ENABLED" then Resources.inCombat = false end
+
         if event == "PLAYER_REGEN_ENABLED" and blizzardPending then
             Resources:ApplyBlizzardVisibility()
         end
@@ -704,7 +736,7 @@ function Resources:Init()
                 NCB.Display:Update()
             end
         else
-            -- vehicle and pet battle transitions: visibility only
+            -- combat, target, vehicle and pet battle transitions: visibility only
             NCB.Display:UpdateVisibility()
         end
     end)
@@ -716,6 +748,7 @@ function Resources:Refresh()
     local beforeMark = self.markFrac
     self:Detect()
     self:ApplyBlizzardVisibility()
+    NCB.Display:BorrowResource()
 
     -- Scale is in the comparison for Devourer: entering Void Metamorphosis changes
     -- the cap without changing the resource, and the pips have to be re-ranged.
@@ -737,7 +770,7 @@ function NCB.Diagnostics()
     print(("  class: |cffffd479%s|r   spec: |cffffd479%s|r")
         :format(tostring(Resources.class), tostring(Resources.spec)))
 
-    local res = Resources.active
+    local res = Resources:Own()
     if not res then
         print("  |cffff8080no class resource for this spec|r - nothing to draw.")
     else

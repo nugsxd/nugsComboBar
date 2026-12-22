@@ -46,22 +46,22 @@ NCB.Power = {}
 -- actually carries alongside a different primary. Anything else would be a list of
 -- resources nobody has two of.
 NCB.POWER_CHOICES = {
-    { key = "mana",       label = "Mana",        type = PT.Mana or 0 },
-    { key = "energy",     label = "Energy",      type = PT.Energy or 3 },
-    { key = "rage",       label = "Rage",        type = PT.Rage or 1 },
-    { key = "focus",      label = "Focus",       type = PT.Focus or 2 },
-    { key = "runicPower", label = "Runic Power", type = PT.RunicPower or 6 },
-    { key = "fury",       label = "Fury",        type = PT.Fury or 17 },
-    { key = "insanity",   label = "Insanity",    type = PT.Insanity or 13 },
-    { key = "maelstrom",  label = "Maelstrom",   type = PT.Maelstrom or 11 },
-    { key = "astral",     label = "Astral Power", type = PT.LunarPower or 8 },
+    { key = "mana",       label = "Mana",        type = PT.Mana or 0, token = "MANA" },
+    { key = "energy",     label = "Energy",      type = PT.Energy or 3, token = "ENERGY" },
+    { key = "rage",       label = "Rage",        type = PT.Rage or 1, token = "RAGE" },
+    { key = "focus",      label = "Focus",       type = PT.Focus or 2, token = "FOCUS" },
+    { key = "runicPower", label = "Runic Power", type = PT.RunicPower or 6, token = "RUNIC_POWER" },
+    { key = "fury",       label = "Fury",        type = PT.Fury or 17, token = "FURY" },
+    { key = "insanity",   label = "Insanity",    type = PT.Insanity or 13, token = "INSANITY" },
+    { key = "maelstrom",  label = "Maelstrom",   type = PT.Maelstrom or 11, token = "MAELSTROM" },
+    { key = "astral",     label = "Astral Power", type = PT.LunarPower or 8, token = "LUNAR_POWER" },
 }
 
 local function TypeForChoice(key)
     for _, entry in ipairs(NCB.POWER_CHOICES) do
-        if entry.key == key then return entry.type end
+        if entry.key == key then return entry.type, entry.token end
     end
-    return PT.Mana or 0
+    return PT.Mana or 0, "MANA"
 end
 
 -- The colour the game itself uses, so a bar reads as the thing it is without anybody
@@ -99,14 +99,14 @@ function Bar:Resolve()
 
     if self.id == "power" then return primary, token end
 
-    local wanted = TypeForChoice(c.powerType)
+    local wanted, wantedToken = TypeForChoice(c.powerType)
     if wanted == primary then return nil end
 
     -- Only if the character actually has it. A warrior has no mana, and a bar that
     -- never moves is worse than no bar.
     local max = Plain(UnitPowerMax("player", wanted))
     if not (max and max > 0) then return nil end
-    return wanted, nil
+    return wanted, wantedToken
 end
 
 function Bar:SavePosition()

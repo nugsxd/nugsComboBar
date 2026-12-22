@@ -6,7 +6,7 @@ Combo points, holy power, chi, soul shards, arcane charges, runes and essence â€
 plus the resources 12.0 moved off the power system entirely â€” drawn as configurable
 pips on a single draggable anchor.
 
-Retail only (Interface 120007). Slash command: **`/ncb`**.
+Retail and WoW Forever. Slash command: **`/ncb`**.
 
 ## What it draws
 
