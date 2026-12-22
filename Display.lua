@@ -842,6 +842,12 @@ end
 --------------------------------------------------------------------------------
 -- Update: called on every value change
 --------------------------------------------------------------------------------
+-- The next Update draws the value as it stands instead of as a change from the last one.
+function Display:Settle()
+    lastPlain = nil
+    NCB.Effects:Settle()
+end
+
 function Display:Update()
     if not anchor then return end
     local res   = NCB.Resources.active

@@ -1392,6 +1392,11 @@ end
 
 -- Called from Display:Update with what it worked out for the row: the raw value, its
 -- plain reading if there is one, and the cap in raw units.
+-- A full row that was not just filled loops without the burst.
+function Effects:Settle()
+    wasFull = nil
+end
+
 function Effects:Update(value, plain, maxRaw)
     if not current then return end
     local gate = frames.gate

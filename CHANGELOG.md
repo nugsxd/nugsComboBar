@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.17.1
+
+- **WoW Forever: finishers match your spec,** which is the talent tree with the most points
+  in it.
+- WoW Forever: only Rogues and Cat Form Druids get a row. Combo points are the only class
+  resource in that game, and other classes were shown pips that could never fill.
+- **WoW Forever: combo points follow your target.** They stay on the mob you built them on
+  until you build on another, so the pips show the count for whoever you have targeted.
+- Changing spec as a Rogue switches to the new spec's finisher straight away.
+
 ## 0.17.0
 
 - **Smoother pips.** Circles, rounded pips and the class shapes no longer have jagged,

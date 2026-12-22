@@ -87,6 +87,16 @@ local function PowerValue(res)
     return UnitPower("player", res.powerType)
 end
 
+-- Forever keeps combo points on the target. They stay on it while you look at something
+-- else, and go when you build on another, so the count is always the current target's.
+local GetComboPoints = _G.GetComboPoints
+local ON_TARGET = NCB.IS_FOREVER and GetComboPoints ~= nil
+
+local function ComboValue(res)
+    if ON_TARGET then return GetComboPoints("player", "target") end
+    return PowerValue(res)
+end
+
 -- Destruction reads its shards in tenths so the partly-built shard shows as a
 -- part-filled pip. `unmodified = true` is what returns the fine-grained number.
 local function FragmentValue(res)
@@ -206,7 +216,7 @@ NCB.RESOURCES = {
     {
         key = "combo", label = "Combo Points",
         who = "Rogue, and Druid in Cat Form",
-        powerType = PT.ComboPoints or 4, Value = PowerValue,
+        powerType = PT.ComboPoints or 4, Value = ComboValue,
         max = 5, hardMax = 10,
         color = { 0.90, 0.24, 0.24 },
         charged = true,          -- Supercharged points get their own colour
@@ -365,6 +375,10 @@ end
 -- never assume the spec has finished loading.
 --------------------------------------------------------------------------------
 local function ResolveKey(class, spec)
+    -- Forever's only class resource is combo points. Holy Power, shards, Insanity and
+    -- the rest are not in that game, and a row for one could never fill.
+    if NCB.IS_FOREVER and class ~= "ROGUE" and class ~= "DRUID" then return nil end
+
     if class == "ROGUE" then
         return "combo"
 
@@ -513,8 +527,16 @@ end
 
 function Resources:Detect()
     local _, class = UnitClass("player")
-    local spec = GetSpecialization and GetSpecialization() or nil
-    self.class, self.spec = class, spec
+    local spec, specName
+    if NCB.IS_FOREVER then
+        -- No chosen spec there: the talent tree with the most points, by its place,
+        -- which is the number retail gives the matching spec. See nugsSpec.lua.
+        local _, name, index = NCB.ForeverSpec()
+        spec, specName = index, name
+    else
+        spec = GetSpecialization and GetSpecialization() or nil
+    end
+    self.class, self.spec, self.specName = class, spec, specName
 
     local key = ResolveKey(class, spec)
     local res = key and NCB.ResourceByKey(key) or nil
@@ -679,6 +701,7 @@ local VALUE_EVENTS = {
     RUNE_POWER_UPDATE        = true,
     UNIT_POWER_POINT_CHARGE  = true,
     SPELL_UPDATE_CHARGES     = true,
+    COMBO_TARGET_CHANGED     = true,
 }
 
 local SHAPE_EVENTS = {
@@ -715,6 +738,12 @@ function Resources:Init()
         pcall(frame.RegisterEvent, frame, event)
     end
 
+    -- Points passing to a new target with the count unchanged raise no power event.
+    if ON_TARGET then pcall(frame.RegisterEvent, frame, "COMBO_TARGET_CHANGED") end
+
+    -- Points moved to another tree on Forever, which has no spec change to announce.
+    NCB.WatchForeverSpec(function() Resources:Refresh() end)
+
     frame:SetScript("OnEvent", function(_, event)
         -- The game's own answer still says "not in combat" while this event runs.
         if event == "PLAYER_REGEN_DISABLED" then Resources.inCombat = true
@@ -735,6 +764,11 @@ function Resources:Init()
             else
                 NCB.Display:Update()
             end
+        elseif event == "PLAYER_TARGET_CHANGED" and ON_TARGET then
+            -- Another target's points, not points just gained: nothing pops or bursts.
+            NCB.Display:Settle()
+            NCB.Display:Update()
+            NCB.Display:UpdateVisibility()
         else
             -- combat, target, vehicle and pet battle transitions: visibility only
             NCB.Display:UpdateVisibility()
@@ -745,7 +779,7 @@ end
 -- Re-resolve which resource is active and rebuild the pips if the answer changed.
 function Resources:Refresh()
     local before, beforeMax, beforeScale = self.active, self.maxPips, self.scale
-    local beforeMark = self.markFrac
+    local beforeMark, beforeSpec = self.markFrac, self.spec
     self:Detect()
     self:ApplyBlizzardVisibility()
     NCB.Display:BorrowResource()
@@ -753,7 +787,9 @@ function Resources:Refresh()
     -- Scale is in the comparison for Devourer: entering Void Metamorphosis changes
     -- the cap without changing the resource, and the pips have to be re-ranged.
     if self.active ~= before or self.maxPips ~= beforeMax or self.scale ~= beforeScale
-       or self.markFrac ~= beforeMark then
+       or self.markFrac ~= beforeMark
+       -- The finisher belongs to the spec, and a rogue keeps the same pips in all three.
+       or self.spec ~= beforeSpec then
         NCB.Display:Rebuild()
     else
         NCB.Display:Update()
@@ -768,7 +804,7 @@ end
 function NCB.Diagnostics()
     NCB.Print("v" .. NCB.version .. " diagnostics")
     print(("  class: |cffffd479%s|r   spec: |cffffd479%s|r")
-        :format(tostring(Resources.class), tostring(Resources.spec)))
+        :format(tostring(Resources.class), tostring(Resources.specName or Resources.spec)))
 
     local res = Resources:Own()
     if not res then
