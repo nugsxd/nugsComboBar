@@ -28,30 +28,32 @@ Retail and WoW Forever. Slash command: **`/ncb`**.
 | Brewmaster Monk | Stagger, as its own bar under the pips |
 
 Every other spec has no class resource to draw. Their main bars can be shown on
-the Resource bars tab.
+the Resource bars page.
 
 ## Options
 
-`/ncb` opens the settings window. Five tabs:
+`/ncb` opens the settings window, with a live preview beside the settings. Six pages:
 
 - **General** — master switch, position, scale, when to show the pips, minimap button.
 - **Appearance** — pip shape (including a **Class** shape themed on each resource),
-  pip theme (Flat, Orb or Socketed), Finisher Flash (a spec-themed effect at maximum, Subtle or Powerful), size, spacing, fill order, texture, borders, empty-pip
-  styling, motion, what happens at maximum, and the optional number readout.
+  pip theme (Flat, Orb or Socketed), size, spacing, fill order, texture, borders, empty-pip
+  styling, and the optional number readout.
+- **Effects** — Finisher Flash (a spec-themed effect at maximum, Subtle or Powerful), what
+  happens at maximum, and the pop when a pip fills.
 - **Class resources** — every resource the addon can draw and which specs have it,
   each with its own on/off switch, a colour (account-wide, so the Chi colour you set
   on a Paladin is waiting on your Monk), bar mode, and whether Blizzard's own version
-  is hidden.
+  is hidden. Stagger, rune sweeps and the combo point cap are with the class they
+  belong to.
 - **Resource bars** — your main power bar, and an optional second one.
-- **Extras** — Stagger, rune sweeps, and the combo point cap, filtered to whatever
-  the character you are on actually has.
+- **Profiles** — save a setup under a name, and load it on any character.
 
-Everything applies live. The pips on screen are the preview.
+Everything applies live, in the preview and on the pips on screen.
 
 ### At maximum
 
-Capping the resource gets two independent tells, both on the Appearance tab with
-their colours on the Class resources tab:
+Capping the resource gets two independent tells, both on the Effects page
+with their colours:
 
 - **Glow every pip** — the row lights up and haloes, optionally pulsing.
 - **Also recolour the pips** — repaints the filled pips.

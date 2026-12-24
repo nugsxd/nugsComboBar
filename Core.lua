@@ -68,6 +68,8 @@ local STOCK_FONTS = {
     { name = "Morpheus",         path = "Fonts\\MORPHEUS.TTF" },
 }
 
+NCB.STOCK_TEXTURES = STOCK_TEXTURES   -- the settings window shows these as pictures
+
 -- Shared shape for both media kinds: stock list first, LSM appended, no duplicates.
 local function MediaList(stock, lsmKind)
     local list, seen = {}, {}
@@ -118,7 +120,11 @@ function NCB.FontPath(name)    return MediaPath(STOCK_FONTS, "font", name) end
 --------------------------------------------------------------------------------
 -- Choice lists
 --------------------------------------------------------------------------------
-NCB.OUTLINES = { "NONE", "OUTLINE", "THICKOUTLINE" }
+NCB.OUTLINES = {
+    { key = "NONE",         label = "None" },
+    { key = "OUTLINE",      label = "Thin" },
+    { key = "THICKOUTLINE", label = "Thick" },
+}
 
 -- Pip shapes. Each is a mask applied over the pip texture, so any bar texture the
 -- user picks still shows through - a circle pip is the chosen texture seen through
@@ -129,7 +135,7 @@ NCB.SHAPES = {
     { key = "circle",  label = "Circle" },
     { key = "diamond", label = "Diamond" },
     { key = "hex",     label = "Hexagon" },
-    { key = "class",   label = "Class" },
+    { key = "class",   label = "Class", tip = "A shape themed on your class resource." },
 }
 
 -- What "Class" draws, per resource key. Combo points are shared by two classes, so
@@ -172,8 +178,10 @@ end
 -- Powerful look hold true or false, which FinisherMode reads as subtle or off.
 NCB.FINISHER_MODES = {
     { key = "off",      label = "Off" },
-    { key = "subtle",   label = "Subtle" },
-    { key = "powerful", label = "Powerful" },
+    { key = "subtle",   label = "Subtle",
+      tip = "Plays across the whole row, such as poison drips for Assassination or a coin flip for Outlaw." },
+    { key = "powerful", label = "Powerful",
+      tip = "One big finisher on the last pip, such as Envenom, Chaos Bolt or Glacial Spike." },
 }
 
 function NCB.FinisherMode(L)
@@ -184,49 +192,52 @@ function NCB.FinisherMode(L)
 end
 
 NCB.THEMES = {
-    { key = "flat",   label = "Flat" },
-    { key = "orb",    label = "Orb" },
-    { key = "socket", label = "Socketed" },
+    { key = "flat",   label = "Flat", tip = "The plain pip." },
+    { key = "orb",    label = "Orb",
+      tip = "Lit pips are shaded and softly glowing, and new points gather in with a shine." },
+    { key = "socket", label = "Socketed",
+      tip = "Every pip sits in a carved socket. At maximum, a sigil turns behind the last one." },
 }
 
 NCB.DIRECTIONS = {
-    { key = "right", label = "Left to right" },
-    { key = "left",  label = "Right to left" },
-    { key = "up",    label = "Bottom to top" },
-    { key = "down",  label = "Top to bottom" },
+    { key = "right", label = "Right" },
+    { key = "left",  label = "Left" },
+    { key = "up",    label = "Up" },
+    { key = "down",  label = "Down" },
 }
 
 -- What sits under a pip that is not filled. None of these can depend on whether the
 -- pip IS filled - for a secret resource that is not knowable - so they differ only
 -- in what is drawn behind every pip.
 NCB.EMPTY_STYLES = {
-    { key = "dim",    label = "Filled, dimmed" },
-    { key = "hollow", label = "Outline only" },
-    { key = "none",   label = "Nothing at all" },
+    { key = "dim",    label = "Dimmed",  tip = "The pip's shape, in the empty colour." },
+    { key = "hollow", label = "Outline", tip = "The border and nothing else." },
+    { key = "none",   label = "Nothing", tip = "Only filled pips are drawn." },
 }
 
 -- What a resource bar prints on itself. "value" works even when the client hands
 -- back a secret number: it can be displayed, it just cannot be divided, which is why
 -- percent and both fall back to it rather than showing nothing.
 NCB.POWER_TEXT_MODES = {
-    { key = "none",    label = "No number" },
-    { key = "value",   label = "Current value" },
+    { key = "none",    label = "None" },
+    { key = "value",   label = "Value" },
     { key = "percent", label = "Percent" },
-    { key = "both",    label = "Current / max" },
+    { key = "both",    label = "Value / max" },
 }
 
 NCB.COUNT_MODES = {
-    { key = "none",    label = "No number" },
-    { key = "center",  label = "Number in the middle" },
-    { key = "above",   label = "Number above" },
-    { key = "below",   label = "Number below" },
+    { key = "none",    label = "None" },
+    { key = "center",  label = "Middle" },
+    { key = "above",   label = "Above" },
+    { key = "below",   label = "Below" },
 }
 
 NCB.VISIBILITY = {
     { key = "always",   label = "Always" },
-    { key = "combat",   label = "In combat only" },
-    { key = "spent",    label = "When not empty" },
-    { key = "target",   label = "With a hostile target" },
+    { key = "combat",   label = "In combat" },
+    { key = "spent",    label = "Not empty",
+      tip = "The game can hide this count from addons. While it does, the pips stay fully visible." },
+    { key = "target",   label = "Enemy targeted" },
 }
 
 --------------------------------------------------------------------------------
@@ -268,7 +279,7 @@ NCB.defaults = {
         showBorder    = true,
         backdropAlpha = 0.6,
         hideWhenFull  = false,
-        -- Off means the number uses the pip row's font (Appearance tab). Switching it
+        -- Off means the number uses the pip row's font (Appearance page). Switching it
         -- on copies the pip row's current font into the three below, so nothing jumps
         -- until one of them is changed.
         ownFont       = false,

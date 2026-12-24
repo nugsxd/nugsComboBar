@@ -84,6 +84,15 @@ function NCB.Power.New(id, labelText)
     return setmetatable({ id = id, labelText = labelText }, Bar)
 end
 
+-- The same bar drawn in `parent`, for the settings window: part filled, and there
+-- whether or not the real one is on screen.
+function NCB.Power.NewSample(id, parent)
+    local bar = NCB.Power.New(id, "")
+    bar.sample = true
+    bar:Build(nil, parent)
+    return bar
+end
+
 function Bar:cfg() return NCB.db and NCB.db[self.id] end
 
 -- The power type this bar is showing, and its token.
@@ -123,11 +132,13 @@ function Bar:Restyle()
     local c, f = self:cfg(), self.frame
     if not (c and f) then return end
 
-    local a = c.anchor or {}
-    f:ClearAllPoints()
-    f:SetPoint(a.point or "CENTER", UIParent, a.relPoint or a.point or "CENTER",
-               a.x or 0, a.y or -180)
-    f:SetScale(a.scale or 1)
+    if not self.sample then
+        local a = c.anchor or {}
+        f:ClearAllPoints()
+        f:SetPoint(a.point or "CENTER", UIParent, a.relPoint or a.point or "CENTER",
+                   a.x or 0, a.y or -180)
+        f:SetScale(a.scale or 1)
+    end
     f:SetSize(c.width or 200, c.height or 14)
 
     f.tex:SetTexture(NCB.TexturePath(c.texture))
@@ -158,7 +169,7 @@ function Bar:Update()
     local c, f = self:cfg(), self.frame
     if not (c and f) then return end
 
-    if not (NCB.db.enabled and c.enabled) then
+    if not (c.enabled and (NCB.db.enabled or self.sample)) then
         f:Hide()
         return
     end
@@ -166,7 +177,7 @@ function Bar:Update()
     -- Flying, a vehicle, a pet battle: the same switches as the pip row. Placing
     -- wins, or there would be nothing to drag. Returning before the value is read
     -- is fine - coming back runs this again and reads it fresh.
-    if not self.placing and NCB.HideReason(NCB.db.hideWhen) then
+    if not (self.placing or self.sample) and NCB.HideReason(NCB.db.hideWhen) then
         f:Hide()
         return
     end
@@ -187,7 +198,7 @@ function Bar:Update()
 
     -- The value goes in raw, secret or not: SetValue is a display sink. Nothing in
     -- this file does arithmetic on it without laundering it through Plain first.
-    local value = UnitPower("player", powerType)
+    local value = self.sample and math.floor(range * 0.7) or UnitPower("player", powerType)
     f:SetValue(value)
 
     local plain = Plain(value)
@@ -207,7 +218,7 @@ function Bar:Update()
     -- readable. A secret value keeps the bar up, which is the safer way to be wrong,
     -- and placing it always keeps it up or there would be nothing to drag.
     if c.hideWhenFull and plain and self.lastMax and plain >= self.lastMax
-       and not self.placing then
+       and not (self.placing or self.sample) then
         f:Hide()
         return
     end
@@ -227,24 +238,10 @@ function Bar:SetLocked(locked)
     if locked then self:Update() end
 end
 
-function Bar:Init()
-    if self.frame then return end
-
-    local f = CreateFrame("StatusBar", "nugsComboBar" .. self.id, UIParent)
+-- Everything you see of a bar once it is in place.
+function Bar:Build(name, parent)
+    local f = CreateFrame("StatusBar", name, parent)
     self.frame = f
-    f:SetFrameStrata("MEDIUM")
-    f:SetClampedToScreen(true)
-    -- Dragging, from the shared nugsMove.lua. Read the note at the top of that file:
-    -- it asserts that a frame nobody is holding is not moving, rather than closing one
-    -- more route by which a move could be left running.
-    NCB.InstallMove(f, {
-        label = "the power bar",
-        -- The mouse belongs to the lock state, not to this call.
-        mouse = false,
-        -- Runs however the move ended, including when the invariant ended it because
-        -- the mouse-up never arrived.
-        onEnd = function() self:SavePosition() end,
-    })
 
     f.bg = f:CreateTexture(nil, "BACKGROUND")
     f.bg:SetAllPoints()
@@ -261,6 +258,26 @@ function Bar:Init()
 
     f.text = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     f.text:SetPoint("CENTER")
+    return f
+end
+
+function Bar:Init()
+    if self.frame then return end
+
+    local f = self:Build("nugsComboBar" .. self.id, UIParent)
+    f:SetFrameStrata("MEDIUM")
+    f:SetClampedToScreen(true)
+    -- Dragging, from the shared nugsMove.lua. Read the note at the top of that file:
+    -- it asserts that a frame nobody is holding is not moving, rather than closing one
+    -- more route by which a move could be left running.
+    NCB.InstallMove(f, {
+        label = "the power bar",
+        -- The mouse belongs to the lock state, not to this call.
+        mouse = false,
+        -- Runs however the move ended, including when the invariant ended it because
+        -- the mouse-up never arrived.
+        onEnd = function() self:SavePosition() end,
+    })
 
     -- Something to grab while unlocked, for the same reason the pip row has one: a
     -- full energy bar on a class standing still is a rectangle you cannot find.

@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.18.0
+
+- **A new settings window.** Redrawn from scratch, with a live preview of your pips beside
+  the settings, drawn the same way as the ones on screen.
+- Shapes, themes and textures are picked from pictures instead of a list of names.
+- Your own class resource comes first. The other classes are one line each, and unfold for
+  the rest of their settings.
+- The Extras tab is gone. Stagger, rune sweeps and the combo point cap are with the class
+  they belong to, under Class resources.
+- Finisher Flash and the effects at maximum have a page of their own, with their colours.
+- Reset, and deleting a profile, ask first.
+- The number shown during the demo matches the demo pips instead of your real count.
+
 ## 0.17.1
 
 - **WoW Forever: finishers match your spec,** which is the talent tree with the most points

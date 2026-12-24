@@ -538,7 +538,10 @@ function Resources:Detect()
     end
     self.class, self.spec, self.specName = class, spec, specName
 
+    -- Kept even when the resource is switched off below, so the settings window can still
+    -- say which one is yours.
     local key = ResolveKey(class, spec)
+    self.key = key
     local res = key and NCB.ResourceByKey(key) or nil
 
     -- A resource the user has switched off in the options is treated exactly as if

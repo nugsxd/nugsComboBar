@@ -3,7 +3,7 @@
 ## Category: nugsAddons
 ## Notes: Tracks your class resource - combo points, holy power, chi, soul shards,|narcane charges, runes and essence - as configurable pips.|nSupports LibSharedMedia textures and fonts.|nCreated by nugs.
 ## Author: nugs
-## Version: 0.17.1
+## Version: 0.18.0
 ## IconTexture: Interface\AddOns\nugsComboBar\icon
 
 # NOTE: if the addon list shows a blank icon, this BLP is not loading on your
@@ -25,6 +25,7 @@ nugsProfile.lua
 nugsMove.lua
 nugsHide.lua
 nugsSpec.lua
+nugsUI.lua
 Core.lua
 Resources.lua
 Display.lua

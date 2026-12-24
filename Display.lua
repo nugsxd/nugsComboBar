@@ -5,7 +5,8 @@
 --------------------------------------------------------------------------------
 -- nugsComboBar  -  Display.lua
 -- The pips themselves: one draggable anchor, a row of pips chained off it, and an
--- optional Stagger bar underneath.
+-- optional Stagger bar underneath. The settings window's preview is drawn here too, by
+-- the same code on another frame, so it cannot disagree with the real thing.
 --
 -- THE ONE IDEA THIS FILE IS BUILT ON
 -- Pip number `i` is a StatusBar whose range is (i-1, i), and every pip is fed the
@@ -29,18 +30,16 @@ local ADDON_NAME, NCB = ...
 local Display = {}
 NCB.Display = Display
 
-local anchor, pips, stagger, countText, lockLabel, sigil
-local testValue, testDirection
+-- A ROW is one drawing of the resource: { frame, pips, number, stagger, sigil,
+-- lastPlain }. `main` is the one on your screen, on `anchor`; `samples` are the
+-- settings window's.
+local anchor, main, lockLabel
+local samples = {}
+local testValue, testDirection = 0, 1
 
 -- Forward declaration: the demo cycle is defined at the bottom of the file but the
 -- drawing code above has to ask whether it is running.
 local Cycling
-
--- Forward-declared: lastPlain is only read down in Display:Update(), but Display:Rebuild()
--- above it clears the value so a spec change does not pop every pip. Declaring it beside
--- Update() would put the `local` after that assignment, and Rebuild would silently be
--- writing to a global of the same name while the reset did nothing.
-local lastPlain
 
 local MASK_PATH    = "Interface\\AddOns\\nugsComboBar\\mask-%s"
 local MASKPAD_PATH = "Interface\\AddOns\\nugsComboBar\\maskpad-%s"
@@ -72,14 +71,18 @@ local MASKINV_SCALE = 0.75
 -- being driven entirely by the widget - the comparison a secret value would refuse.
 local EPS = 0.001
 
-local function look()      return NCB.db.look      end
+-- A sample may be drawn with some settings swapped for others: a picture of the Orb
+-- theme while you are using Flat. Set only for as long as that one row is being drawn.
+local lookNow
+local function look()      return lookNow or NCB.db.look end
 local function behaviour() return NCB.db.behaviour end
 
 --------------------------------------------------------------------------------
 -- Pip construction
 --------------------------------------------------------------------------------
-local function NewPip(index)
-    local pip = CreateFrame("Frame", nil, anchor)
+local function NewPip(row, index)
+    local pip = CreateFrame("Frame", nil, row.frame)
+    pip.row = row.frame
     pip.index = index
 
     -- Masks shape everything. The outer one traces the border, the inner one
@@ -499,8 +502,8 @@ end
 -- Reported by /ncb diag, because a mask that fails takes the shapes and the
 -- outline border with it and there is no other way to see that from in game.
 function Display:MasksWorking()
-    if not (pips and pips[1]) then return nil end
-    return pips[1].masksOK and true or false
+    if not (main and main.pips[1]) then return nil end
+    return main.pips[1].masksOK and true or false
 end
 
 -- Reports the live state of one pip's widgets. Reasoning about what a StatusBar
@@ -517,6 +520,7 @@ local function Field(label, get)
 end
 
 function Display:Probe()
+    local pips = main and main.pips
     if not (pips and pips[1]) then
         NCB.Print("nothing built yet - open the options window or /ncb test first.")
         return
@@ -574,7 +578,7 @@ end
 -- styles would ALL appear to do nothing - one cause, not three bugs.
 function Display:Presence()
     local built, shown = 0, 0
-    for _, pip in ipairs(pips or {}) do
+    for _, pip in ipairs(main and main.pips or {}) do
         built = built + 1
         if pip:IsShown() then shown = shown + 1 end
     end
@@ -610,25 +614,25 @@ local function RowSize(count)
     return pw, count * ph + (count - 1) * L.spacing
 end
 
--- Sets a pip's scale and puts its centre back where LayoutPips wants it.
+-- Sets a pip's scale and puts its centre back where LayoutRow wants it.
 local function PlacePip(pip, scale)
     pip:SetScale(scale)
     pip:ClearAllPoints()
-    pip:SetPoint("CENTER", anchor, "TOPLEFT", (pip.homeX or 0) / scale, (pip.homeY or 0) / scale)
+    pip:SetPoint("CENTER", pip.row, "TOPLEFT", (pip.homeX or 0) / scale, (pip.homeY or 0) / scale)
 end
 
-local function LayoutPips(count)
+local function LayoutRow(row, count)
     local L = look()
     local w, h = RowSize(count)
-    anchor:SetSize(w, h + (Display.staggerVisible and (L.staggerHeight or 6) + 3 or 0))
+    row.frame:SetSize(w, h + (Display.staggerVisible and (L.staggerHeight or 6) + 3 or 0))
 
-    -- Each pip is placed by its CENTRE, measured from the anchor's top-left. Anchor
+    -- Each pip is placed by its CENTRE, measured from the row's top-left. Anchor
     -- offsets are in the pip's own scale, so a pip placed by a corner slides along
     -- the row when Pop scales it; placed by its centre, PlacePip can divide the scale
     -- back out and the pip grows where it stands.
     local pw, ph = PipSize()
     for i = 1, count do
-        local pip = pips[i]
+        local pip = row.pips[i]
         local step = i - 1
         local x, y
         if L.direction == "right" then
@@ -665,6 +669,29 @@ local function RestorePosition()
     anchor:SetScale(a.scale or 1)
 end
 
+-- What a row has besides its pips, which DrawRow makes as they are needed.
+local function NewRow(frame)
+    local row = { frame = frame, pips = {} }
+
+    -- The number lives on its own frame stacked above the pips. On the row itself it was
+    -- drawn behind them: pips are child frames, and a parent's font string can never
+    -- come out in front of a child.
+    local overlay = CreateFrame("Frame", nil, frame)
+    overlay:SetAllPoints(frame)
+    overlay:SetFrameLevel(frame:GetFrameLevel() + 20)
+    row.number = overlay:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+
+    local stagger = CreateFrame("StatusBar", nil, frame)
+    stagger.bg = stagger:CreateTexture(nil, "BACKGROUND")
+    stagger.bg:SetAllPoints()
+    stagger.bg:SetColorTexture(0, 0, 0, 0.6)
+    stagger.tex = stagger:CreateTexture(nil, "ARTWORK")
+    stagger:SetStatusBarTexture(stagger.tex)
+    stagger:Hide()
+    row.stagger = stagger
+    return row
+end
+
 function Display:Init()
     anchor = CreateFrame("Frame", "nugsComboBarAnchor", UIParent)
     anchor:SetFrameStrata("MEDIUM")
@@ -695,23 +722,7 @@ function Display:Init()
     lockLabel:SetText("nugsComboBar - drag me")
     lockLabel:Hide()
 
-    -- The number lives on its own frame stacked above the pips. On the anchor it was
-    -- drawn behind them: pips are child frames, and a parent's font string can never
-    -- come out in front of a child.
-    anchor.overlay = CreateFrame("Frame", nil, anchor)
-    anchor.overlay:SetAllPoints(anchor)
-    anchor.overlay:SetFrameLevel(anchor:GetFrameLevel() + 20)
-    countText = anchor.overlay:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-
-    stagger = CreateFrame("StatusBar", nil, anchor)
-    stagger.bg = stagger:CreateTexture(nil, "BACKGROUND")
-    stagger.bg:SetAllPoints()
-    stagger.bg:SetColorTexture(0, 0, 0, 0.6)
-    stagger.tex = stagger:CreateTexture(nil, "ARTWORK")
-    stagger:SetStatusBarTexture(stagger.tex)
-    stagger:Hide()
-
-    pips = {}
+    main = NewRow(anchor)
     RestorePosition()
     Display:SetLocked(NCB.db.locked)
 end
@@ -763,18 +774,14 @@ end
 --------------------------------------------------------------------------------
 -- Rebuild: called when the resource, the pip count or the look changes
 --------------------------------------------------------------------------------
-function Display:Rebuild()
-    if not anchor then return end
-
-    local res   = NCB.Resources.active
-    local count = res and NCB.Resources.maxPips or 0
-    local cfg   = res and NCB.ResourceConfig(res.key)
-    local L     = look()
-
-    Display.staggerVisible = NCB.Resources.staggerShown
+-- `still` is for a row that never fills: no finisher, and no glow to breathe.
+local function DrawRow(row, res, count, still)
+    local cfg  = res and NCB.ResourceConfig(res.key)
+    local L    = look()
+    local pips = row.pips
 
     for i = 1, count do
-        pips[i] = pips[i] or NewPip(i)
+        pips[i] = pips[i] or NewPip(row, i)
         pips[i].index = i
         StylePip(pips[i], res, cfg)
         pips[i]:Show()
@@ -783,24 +790,24 @@ function Display:Rebuild()
         pips[i]:Hide()
     end
 
-    LayoutPips(count)
-    RestorePosition()
-    Guard("sigil", Display.StyleSigil, Display, count)
-    Guard("effects", function()
+    LayoutRow(row, count)
+    Guard("sigil", Display.StyleSigil, Display, row, count)
+    if not still then Guard("effects", function()
         local pw, ph = PipSize()
         local rowW, rowH = RowSize(count)
-        NCB.Effects:Rebuild(anchor, pips, {
+        NCB.Effects:Rebuild(row.frame, pips, {
             count = count, pw = pw, ph = ph, rowW = rowW, rowH = rowH,
             spacing = L.spacing, direction = L.direction,
             shape = NCB.ResolveShape(L.shape, res and res.key, NCB.Resources.class,
                                      (NCB.Resources.barSpan or 1) > 1),
         })
-    end)
+    end) end
 
     -- Forget the previous count, or switching spec pops every pip on the first update.
-    lastPlain = nil
+    row.lastPlain = nil
 
     -- Count readout
+    local countText, frame = row.number, row.frame
     local font, size = NCB.FontPath(L.font), L.fontSize
     pcall(countText.SetFont, countText, font, size, L.fontOutline ~= "NONE" and L.fontOutline or "")
     countText:SetTextColor(unpack(L.colorText))
@@ -812,21 +819,22 @@ function Display:Rebuild()
     -- readable failure is a number in the wrong place, not an invisible one.
     countText:ClearAllPoints()
     if L.countMode == "above" then
-        countText:SetPoint("BOTTOM", anchor, "TOP", 0, 3)
+        countText:SetPoint("BOTTOM", frame, "TOP", 0, 3)
     elseif L.countMode == "below" then
-        countText:SetPoint("TOP", anchor, "BOTTOM", 0, -3)
+        countText:SetPoint("TOP", frame, "BOTTOM", 0, -3)
     else
-        countText:SetPoint("CENTER", anchor, "CENTER", 0, 0)
+        countText:SetPoint("CENTER", frame, "CENTER", 0, 0)
     end
     countText:SetShown(L.countMode ~= "none" and count > 0)
 
     -- Stagger bar
+    local stagger = row.stagger
     if Display.staggerVisible then
         local h = L.staggerHeight or 6
         stagger:ClearAllPoints()
-        -- Inside the anchor, in the strip LayoutPips leaves for it.
-        stagger:SetPoint("BOTTOMLEFT", anchor, "BOTTOMLEFT", 0, 0)
-        stagger:SetPoint("BOTTOMRIGHT", anchor, "BOTTOMRIGHT", 0, 0)
+        -- Inside the row, in the strip LayoutRow leaves for it.
+        stagger:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 0, 0)
+        stagger:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 0, 0)
         stagger:SetHeight(h)
         stagger.tex:SetTexture(NCB.TexturePath(L.texture))
         stagger:Show()
@@ -834,7 +842,18 @@ function Display:Rebuild()
         stagger:Hide()
     end
 
-    Display:UpdatePulse()
+    Display:UpdatePulse(row, still and 0 or count)
+end
+
+function Display:Rebuild()
+    if not anchor then return end
+    local res = NCB.Resources.active
+    Display.staggerVisible = NCB.Resources.staggerShown
+
+    DrawRow(main, res, res and NCB.Resources.maxPips or 0)
+    RestorePosition()
+    for _, sample in ipairs(samples) do sample:Draw() end
+
     Display:Update()
     Display:UpdateVisibility()
 end
@@ -844,23 +863,16 @@ end
 --------------------------------------------------------------------------------
 -- The next Update draws the value as it stands instead of as a change from the last one.
 function Display:Settle()
-    lastPlain = nil
-    NCB.Effects:Settle()
+    main.lastPlain = nil
+    NCB.Effects:Settle(anchor)
 end
 
-function Display:Update()
-    if not anchor then return end
-    local res   = NCB.Resources.active
-    local count = res and NCB.Resources.maxPips or 0
-    if count == 0 then
-        Display:UpdateStagger()
-        Display:UpdateVisibility()
-        return
-    end
-
-    local value = Cycling() and testValue or NCB.Resources:Value()
+-- Puts a value on a row. `pretend` is a made-up one: nothing about the character's real
+-- resource belongs on the row then.
+local function FeedRow(row, res, count, value, pretend)
+    local pips = row.pips
     local maxRaw = count * NCB.Resources:Scale()
-    local charged = (not Cycling()) and NCB.Resources:ChargedPoints() or nil
+    local charged = (not pretend) and NCB.Resources:ChargedPoints() or nil
     local L = look()
 
     -- A plain value lets us do the nice things - pop a pip as it fills, dim the row
@@ -873,10 +885,10 @@ function Display:Update()
     -- through the scale to name a pip - Destruction counts in tenths, and a pip is only
     -- full on the tenth of them.
     local filled
-    if L.animate and plain and lastPlain then
+    if L.animate and plain and row.lastPlain then
         local scale = NCB.Resources:Scale()
         local now = math.floor(plain / scale + EPS)
-        if now > math.floor(lastPlain / scale + EPS) then filled = now end
+        if now > math.floor(row.lastPlain / scale + EPS) then filled = now end
     end
 
     -- Guarded per pip: a value setter that rejects something is a client behaviour I
@@ -931,18 +943,19 @@ function Display:Update()
             pip.glow:Hide()
         end
 
-        Display:UpdateRecharge(pip, res, i, plain)
+        if row == main then Display:UpdateRecharge(pip, res, i) end
 
         if i == filled then Display:Pop(pip) end
       end)
     end
 
-    lastPlain = plain
+    row.lastPlain = plain
 
     -- The Socketed sigil lights on the same terms as the "at maximum" glow: shown
     -- outright for a plain value, left to a (max - EPS, max) range for a secret one.
-    Guard("effects", NCB.Effects.Update, NCB.Effects, value, plain, maxRaw)
+    Guard("effects", NCB.Effects.Update, NCB.Effects, row.frame, value, plain, maxRaw)
 
+    local sigil = row.sigil
     if sigil and sigil.on then
       Guard("sigil", function()
         if plain then
@@ -962,12 +975,25 @@ function Display:Update()
         -- SetText is a display sink and accepts a secret; string.format does not, so
         -- the number goes in raw and unformatted.
         local shown = value
-        if res.CountValue then
+        if pretend then
+            -- Destruction counts in tenths and reads in whole shards.
+            shown = math.floor(value / (res.scale or 1))
+        elseif res.CountValue then
             local ok, v = pcall(res.CountValue, res)
             if ok then shown = v end
         end
-        countText:SetText(shown)
+        row.number:SetText(shown)
     end
+end
+
+function Display:Update()
+    if not anchor then return end
+    local res   = NCB.Resources.active
+    local count = res and NCB.Resources.maxPips or 0
+    if count > 0 then
+        FeedRow(main, res, count, Cycling() and testValue or NCB.Resources:Value(), Cycling())
+    end
+    for _, sample in ipairs(samples) do sample:Feed() end
 
     Display:UpdateStagger()
     Display:UpdateVisibility()
@@ -997,7 +1023,7 @@ local function SortRunes(count)
     table.sort(runeOrder, SoonerRune)
 end
 
-function Display:UpdateRecharge(pip, res, index, plain)
+function Display:UpdateRecharge(pip, res, index)
     if not (pip.cd and res.recharging and NCB.db.extras.runeCooldowns) then
         if pip.cd then pip.cd:Hide() end
         return
@@ -1017,13 +1043,7 @@ function Display:UpdateRecharge(pip, res, index, plain)
     end
 end
 
-function Display:UpdateStagger()
-    if not (stagger and Display.staggerVisible) then return end
-    local cur, max = NCB.Resources:Stagger()
-    if not (cur and max) then
-        stagger:Hide()
-        return
-    end
+local function FeedStagger(stagger, cur, max)
     stagger:Show()
     -- Both go straight to the widget. Stagger has been observed coming back secret
     -- even though it was not supposed to, so nothing here reads either number.
@@ -1041,38 +1061,45 @@ function Display:UpdateStagger()
     stagger.tex:SetVertexColor(r, g, b, 1)
 end
 
+function Display:UpdateStagger()
+    if not (main and Display.staggerVisible) then return end
+    local cur, max = NCB.Resources:Stagger()
+    if not (cur and max) then
+        main.stagger:Hide()
+        return
+    end
+    FeedStagger(main.stagger, cur, max)
+end
+
 -- The full-glow breathes rather than sitting flat. This runs whenever the glow is
 -- enabled and never asks whether the resource is actually full - it only changes the
 -- texture's alpha, and the StatusBar underneath decides whether any of it is on
 -- screen. That is what keeps a pulsing glow legal on a secret value.
-local pulseFrame
-
-function Display:UpdatePulse()
+function Display:UpdatePulse(row, count)
     local L = look()
-    local on = L.fullGlow and L.fullGlowPulse and (NCB.Resources.active ~= nil or Cycling())
+    local on = L.fullGlow and L.fullGlowPulse and count > 0
 
     if not on then
-        if pulseFrame then pulseFrame:SetScript("OnUpdate", nil) end
+        if row.pulse then row.pulse:SetScript("OnUpdate", nil) end
         -- Settle back to the flat strength, or turning the pulse off leaves the glow
         -- stuck at whatever brightness it happened to be mid-breath.
-        for _, pip in ipairs(pips or {}) do
+        for _, pip in ipairs(row.pips) do
             local fg = L.colorFullGlow
             pip.fullGlowTex:SetVertexColor(fg[1], fg[2], fg[3], L.fullGlowStrength)
         end
         return
     end
 
-    -- A child of the anchor, so it stops with it instead of breathing off screen.
-    pulseFrame = pulseFrame or CreateFrame("Frame", nil, anchor)
-    pulseFrame:SetScript("OnUpdate", function()
+    -- A child of the row, so it stops with it instead of breathing off screen.
+    row.pulse = row.pulse or CreateFrame("Frame", nil, row.frame)
+    row.pulse:SetScript("OnUpdate", function()
         local LL = look()
         local fg = LL.colorFullGlow
         -- 1.4s cycle, dipping to 55% of the set strength at the bottom.
         local wave = 0.775 + 0.225 * math.sin(GetTime() * (2 * math.pi / 1.4))
         local a = LL.fullGlowStrength * wave
-        for i = 1, (NCB.Resources.maxPips or 0) do
-            local pip = pips[i]
-            if pip then pip.fullGlowTex:SetVertexColor(fg[1], fg[2], fg[3], a) end
+        for i = 1, count do
+            row.pips[i].fullGlowTex:SetVertexColor(fg[1], fg[2], fg[3], a)
         end
     end)
 end
@@ -1109,18 +1136,20 @@ function Display:Pop(pip)
 end
 
 -- The Socketed theme's tell for a capped resource: a sigil turning slowly behind the
--- last pip to fill. One per row, so it lives on the anchor rather than on a pip, and
+-- last pip to fill. One per row, so it lives on the row rather than on a pip, and
 -- one frame level below the pips so it sits behind them.
 --
 -- A StatusBar for the same reason pip.fullGlow is one. It spins by animation rather
 -- than SetRotation, because the bar rewrites its texture's coordinates on every
 -- value and would undo a rotation set that way.
-function Display:StyleSigil(count)
+function Display:StyleSigil(row, count)
     local L = look()
+    local sigil = row.sigil
     local on = (L.theme == "socket") and count > 0 and (NCB.Resources.barSpan or 1) <= 1
     if not sigil then
         if not on then return end
-        sigil = CreateFrame("StatusBar", nil, anchor)
+        sigil = CreateFrame("StatusBar", nil, row.frame)
+        row.sigil = sigil
         sigil.tex = sigil:CreateTexture(nil, "BACKGROUND")
         sigil.tex:SetTexture(SIGIL_PATH)
         sigil.tex:SetBlendMode("ADD")
@@ -1140,7 +1169,7 @@ function Display:StyleSigil(count)
         return
     end
 
-    local last = pips[count]
+    local last = row.pips[count]
     local w, h = PipSize()
     local size = math.max(w, h) * 2.1
     sigil:SetFrameLevel(math.max(0, last:GetFrameLevel() - 1))
@@ -1252,6 +1281,7 @@ end
 -- self-evident.
 --------------------------------------------------------------------------------
 local cycleFrame
+local Watched     -- whether a preview that runs through the demo is on show
 
 Cycling = function() return (Display.testing or Display.previewing) and true or false end
 
@@ -1266,20 +1296,22 @@ function Display:BorrowResource()
     Display.fakeResource = true
 end
 
-local function StartCycle()
-    if not Display.fakeResource then Display:BorrowResource() end
+-- What a sample draws: this character's resource, or combo points where it has none.
+local function SampleResource()
+    local R = NCB.Resources
+    if R.active then return R.active, R.maxPips end
+    return NCB.ResourceByKey("combo"), 5
+end
 
-    testValue, testDirection = 0, 1
-    Display:Rebuild()
-
+local function RunCycle()
     cycleFrame = cycleFrame or CreateFrame("Frame")
     local nextStep = 0
-    cycleFrame:SetScript("OnUpdate", function()
+    cycleFrame:SetScript("OnUpdate", function(self)
+        if not (Cycling() or Watched()) then self:SetScript("OnUpdate", nil) return end
         if GetTime() < nextStep then return end
-        local res   = NCB.Resources.active
-        if not res then return end
+        local _, count = SampleResource()
         local step  = NCB.Resources:Scale()
-        local top   = NCB.Resources.maxPips * step
+        local top   = count * step
 
         testValue = testValue + testDirection * step
         -- Hold at both ends. The full row is where the glow and the recolour live,
@@ -1297,8 +1329,15 @@ local function StartCycle()
     end)
 end
 
+local function StartCycle()
+    if not Display.fakeResource then Display:BorrowResource() end
+    testValue, testDirection = 0, 1
+    Display:Rebuild()
+    RunCycle()
+end
+
 local function StopCycle()
-    if cycleFrame then cycleFrame:SetScript("OnUpdate", nil) end
+    if cycleFrame and not Watched() then cycleFrame:SetScript("OnUpdate", nil) end
     -- Refresh rather than Rebuild: the cycle may have borrowed a resource this
     -- character does not have, and only a re-detect undoes that.
     NCB.Resources:Refresh()
@@ -1336,4 +1375,72 @@ function Display:Test()
         if not Display.previewing then StopCycle() end
         NCB.Print("demo cycle off.")
     end
+end
+
+--------------------------------------------------------------------------------
+-- Samples: the row drawn somewhere else, for the settings window
+--------------------------------------------------------------------------------
+Watched = function()
+    for _, sample in ipairs(samples) do
+        if not sample.still and sample.frame:IsVisible() then return true end
+    end
+    return false
+end
+
+local Sample = {}
+Sample.__index = Sample
+
+-- Drawn in the middle of `parent`, no larger than `maxW` by `maxH`. Redraws itself with
+-- the real row for as long as it is on show. Options:
+--   look        settings to swap for the player's own
+--   pips, lit   a still picture of this many pips, this many of them filled. Without
+--               these the sample is the resource's own row running through the demo, in
+--               step with the pips on screen when those are running it too.
+function Display:NewSample(parent, maxW, maxH, o)
+    o = o or {}
+    local frame = CreateFrame("Frame", nil, parent)
+    frame:SetPoint("CENTER")
+    local sample = setmetatable(NewRow(frame), Sample)
+    sample.maxW, sample.maxH, sample.still, sample.lit = maxW, maxH, o.pips, o.lit
+    sample.look = o.look and setmetatable(o.look, { __index = function(_, key) return NCB.db.look[key] end })
+    samples[#samples + 1] = sample
+    frame:SetScript("OnShow", function()
+        sample:Draw()
+        sample:Feed()
+        if not sample.still and not Cycling() then RunCycle() end
+    end)
+    return sample
+end
+
+function Sample:Shape()
+    local res, count = SampleResource()
+    -- One long bar stays one long bar.
+    if self.still and (NCB.Resources.barSpan or 1) <= 1 then count = self.still end
+    return res, count
+end
+
+function Sample:Draw()
+    if not self.frame:IsVisible() then return end
+    local res, count = self:Shape()
+    lookNow = self.look
+    Guard("sample", function()
+        DrawRow(self, res, count, self.still ~= nil)
+        local w, h = self.frame:GetSize()
+        self.scale = math.min(NCB.db.anchor.scale or 1, self.maxW / w, self.maxH / h)
+        self.frame:SetScale(self.scale)
+    end)
+    lookNow = nil
+end
+
+function Sample:Feed()
+    if not self.frame:IsVisible() then return end
+    local res, count = self:Shape()
+    local top = count * NCB.Resources:Scale()
+    local value = self.still and top * self.lit / self.still or math.min(testValue, top)
+    lookNow = self.look
+    Guard("sample", function()
+        FeedRow(self, res, count, value, true)
+        if Display.staggerVisible then FeedStagger(self.stagger, value, top) end
+    end)
+    lookNow = nil
 end

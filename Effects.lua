@@ -1082,10 +1082,13 @@ end
 --------------------------------------------------------------------------------
 -- Building
 --------------------------------------------------------------------------------
-local frames      -- shared: row reference, burst layers, loop gate and containers
-local cache = {}  -- built effects, by key and pip count
-local current     -- the effect on screen, or nil
-local wasFull
+-- What one row of pips has, by the frame it is drawn on. The row on your screen is one,
+-- the settings window's preview another.
+--   frames    row reference, burst layers, loop gate and containers
+--   cache     built effects, by key and pip count
+--   current   the effect on show, or nil
+--   wasFull   whether the row was full at the last update
+local rows = {}
 
 -- How far each of a particle's animations travels. Separate from making them, because
 -- the distances follow the row's length and an effect outlives a change of pip size.
@@ -1204,8 +1207,8 @@ local function NewParticle(parent, p, loop)
     return part
 end
 
-local function Build(key, n, ctx)
-    local fx = FX[key]
+local function Build(row, key, n, ctx)
+    local fx, frames = FX[key], row.frames
     if not fx then return nil end
     local inst = { key = key, burst = {}, loop = {} }
     for _, loop in ipairs({ false, true }) do
@@ -1240,7 +1243,7 @@ end
 
 -- Sizes and places every particle for the current pip size and direction. Cheap, and
 -- run on every rebuild.
-local function Place(inst, ctx, pips)
+local function Place(row, inst, ctx, pips)
     local u = ctx.u
     for _, list in ipairs({ inst.burst, inst.loop }) do
         for _, part in ipairs(list) do
@@ -1256,7 +1259,7 @@ local function Place(inst, ctx, pips)
                 t:SetTexture(PATH .. "mask-" .. ctx.shape)
                 w, h, rot = ctx.pw / u, ctx.ph / u, nil
             end
-            local rel = (p.pip and pips[p.pip]) or frames.row
+            local rel = (p.pip and pips[p.pip]) or row.frames.row
             t:ClearAllPoints()
             t:SetPoint("CENTER", rel, "CENTER", x * u, y * u)
             t:SetSize(max(1, w * u), max(1, h * u))
@@ -1281,16 +1284,17 @@ local function Stop(inst)
     end
 end
 
-local function PlayLoops()
-    if not current then return end
-    for _, part in ipairs(current.loop) do
+local function PlayLoops(row)
+    if not row.current then return end
+    for _, part in ipairs(row.current.loop) do
         part.tex:Show()
         if not part.ag:IsPlaying() then part.ag:Play() end
     end
 end
 
-local function Init(anchor)
-    frames = {}
+local function Init(row, anchor)
+    local frames = {}
+    row.frames = frames
     frames.row = CreateFrame("Frame", nil, anchor)
     frames.back = CreateFrame("Frame", nil, anchor)
     frames.front = CreateFrame("Frame", nil, anchor)
@@ -1308,7 +1312,7 @@ local function Init(anchor)
         f:SetPoint("TOPLEFT", gate.tex, "TOPLEFT", 0, 0)
         f:SetPoint("BOTTOMRIGHT", gate.tex, "BOTTOMRIGHT", 0, 0)
         -- A hidden frame's animations stop, so the loop restarts whenever it shows.
-        f:SetScript("OnShow", PlayLoops)
+        f:SetScript("OnShow", function() PlayLoops(row) end)
         frames[name] = f
     end
 end
@@ -1316,9 +1320,11 @@ end
 --------------------------------------------------------------------------------
 -- Display's side
 --------------------------------------------------------------------------------
--- Called from Display:Rebuild. `info` carries what only Display knows: the pips,
--- their size, the row's size and the fill direction.
+-- Called whenever Display draws a row. `info` carries what only Display knows: the
+-- pips, their size, the row's size and the fill direction.
 function Effects:Rebuild(anchor, pips, info)
+    local row = rows[anchor] or { cache = {} }
+    rows[anchor] = row
     local L = NCB.db.look
     local R_ = NCB.Resources
     local mode = NCB.FinisherMode(L)
@@ -1329,15 +1335,16 @@ function Effects:Rebuild(anchor, pips, info)
               or Effects.KeyFor(R_.class, R_.spec)
     end
 
-    if not frames then
+    if not row.frames then
         if not key then return end
-        Init(anchor)
+        Init(row, anchor)
     end
+    local frames = row.frames
 
-    wasFull = nil
+    row.wasFull = nil
     if not key then
-        Stop(current)
-        current = nil
+        Stop(row.current)
+        row.current = nil
         for _, f in ipairs({ frames.loopBack, frames.loopFront }) do f:Hide() end
         return
     end
@@ -1356,18 +1363,18 @@ function Effects:Rebuild(anchor, pips, info)
     if ctx.vertical then ctx.rw, ctx.rh = ctx.rh, ctx.rw end
 
     local id = key .. ":" .. info.count .. ":" .. (ctx.vertical and "v" or "h")
-    local inst = cache[id]
+    local inst = row.cache[id]
     -- What an effect reads off the row itself, rather than off a pip.
     local shape = ("%.3f:%.3f:%.3f:%d:%d"):format(ctx.rw, ctx.rh, ctx.step, ctx.dirx, ctx.diry)
     if not inst then
-        inst = Build(key, info.count, ctx)
-        cache[id] = inst
+        inst = Build(row, key, info.count, ctx)
+        row.cache[id] = inst
     elseif inst.shape ~= shape then
         Remeasure(inst, ctx)
     end
     if inst then inst.shape = shape end
-    if inst ~= current then Stop(current) end
-    current = inst
+    if inst ~= row.current then Stop(row.current) end
+    row.current = inst
     if not inst then return end
 
     frames.row:ClearAllPoints()
@@ -1385,20 +1392,22 @@ function Effects:Rebuild(anchor, pips, info)
     for _, f in ipairs({ frames.back, frames.loopBack }) do f:SetFrameLevel(math.max(0, level - 1)) end
     for _, f in ipairs({ frames.front, frames.loopFront }) do f:SetFrameLevel(level + 10) end
 
-    Place(inst, ctx, pips)
+    Place(row, inst, ctx, pips)
     for _, part in ipairs(inst.burst) do part.tex:Show() end
     for _, part in ipairs(inst.loop) do part.tex:Show() end
 end
 
--- Called from Display:Update with what it worked out for the row: the raw value, its
--- plain reading if there is one, and the cap in raw units.
 -- A full row that was not just filled loops without the burst.
-function Effects:Settle()
-    wasFull = nil
+function Effects:Settle(anchor)
+    if rows[anchor] then rows[anchor].wasFull = nil end
 end
 
-function Effects:Update(value, plain, maxRaw)
-    if not current then return end
+-- Called on every value with what Display worked out for the row: the raw value, its
+-- plain reading if there is one, and the cap in raw units.
+function Effects:Update(anchor, value, plain, maxRaw)
+    local row = rows[anchor]
+    if not (row and row.current) then return end
+    local frames = row.frames
     local gate = frames.gate
 
     if plain then
@@ -1409,21 +1418,21 @@ function Effects:Update(value, plain, maxRaw)
         frames.loopFront:SetShown(isFull)
         -- OnShow starts the loop, but not when the containers were already showing
         -- and the effect underneath them changed.
-        if isFull then PlayLoops() end
+        if isFull then PlayLoops(row) end
         -- wasFull is nil straight after a rebuild, so a spec change or a reload that
         -- lands on a full row does not burst - it only bursts on the way up.
-        if isFull and wasFull == false then
-            for _, part in ipairs(current.burst) do
+        if isFull and row.wasFull == false then
+            for _, part in ipairs(row.current.burst) do
                 part.ag:Stop()
                 part.ag:Play()
             end
         end
-        wasFull = isFull
+        row.wasFull = isFull
     else
         gate:SetMinMaxValues(maxRaw - EPS, maxRaw)
         gate:SetValue(value)
         frames.loopBack:Show()
         frames.loopFront:Show()
-        PlayLoops()
+        PlayLoops(row)
     end
 end
